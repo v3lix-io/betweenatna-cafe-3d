@@ -1,0 +1,1 @@
+{"description":"Betweenatna Café 3D — a funny Moroccan café game with Fhamateur, the AI judge","name":"betweenatna-cafe-3d","private":true,"scripts":{"check":"node --check src/main.js","start":"npx serve ."},"type":"module","version":"0.1.0"}
