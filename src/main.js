@@ -1,9 +1,7 @@
-// Betweenatna Café 3D — standalone demo.
-// Solo-playable with a demo friend (Yassine) and local AI-style verdicts.
-// INTEGRATION POINTS (see README):
-//  - Online rooms / presence / answers / chat  -> Supabase Realtime
-//  - Real AI judge (Fhamateur)                -> server-side Gemini or Groq call
-//  - Voice call between friends               -> WebRTC mesh + TURN fallback
+// Betweenatna Café 3D — real client for the Node server in ../server.js.
+// Rooms/answers/chat/signals go through /api (polling). The AI judge runs
+// server-side (Gemini/Groq env key, else local fallback). Voice is WebRTC
+// with signalling through /api/rooms/:code/signal(s).
 import * as THREE from "three";
 
 /* ---------------- 3D café scene ---------------- */
@@ -177,163 +175,276 @@ function animate() {
 }
 animate();
 
-/* ---------------- Game logic ----------------
-   INTEGRATION: replace localVerdict() with a server call:
-   POST /api/judge { question, answers } -> Gemini Flash-Lite / Groq
-   (keys server-side only, never in the browser). Online state via
-   Supabase Realtime channels: rooms, players, answers, chat, signals. */
-const QUESTIONS = [
-  "اعترف: شنو آخر كذبة صغيرة قلتيها لصاحبك؟ 😏",
-  "إلا ربحتي مليون درهم غداً، شنو أول حاجة غادي تدير بيها؟",
-  "شنو أكثر موقف محرج وقع ليك قدام الناس؟",
-  "صاحبك جنبك: شنو العيب اللي فيه وعمّرك ما قلتيه ليه؟",
-  "إلا كنتو فجزيرة خاوية، شكون فيكم غادي يعيش أكثر؟ علاش؟",
-];
-const FRIEND_ANSWERS = [
-  "أنا عمري ما كذبت… غير مرة قلت راني فالطريق وأنا مازال فالدار 😂",
-  "نشري قهوة كاملة ونخلي الفهاماطور خدام عندي نادل.",
-  "طاحت بيا الكرسي فالقهوة قدام كلشي، وبقيت كنضحك بحال ما وقع والو.",
-  "كيعاود نفس القصة كل جلسة، وحافظينها كاملين.",
-  "أنا طبعاً، هو غادي يبكي على الويفي من النهار الأول.",
-];
-const ROASTS = [
-  "جواب فيه ريحة الصدق… ولا ريحة الأتاي؟ 🤨",
-  "الفهاماطور سمع، ضحك، وكتب فالدفتر الأسود.",
-  "هاد الجواب يستاهل تصفيقة… وغرامة صغيرة.",
-  "كلام كبير، ولكن الطاولة عارفة الحقيقة.",
-  "اعتراف خطير! القهوة كلها سمعاتو.",
-];
+/* ---------------- Game logic (server-backed) ---------------- */
 const $ = id => document.getElementById(id);
-let round = 0, myScore = 0, friendScore = 0, objected = false, player = "محمد";
+let session = null;      // {code, seat, token}
+let state = null;
+let pollTimer = null, signalTimer = null, lastSignalId = 0;
+let lastChatId = 0, lastPhase = "", spokenVerdictRound = -1;
 
-function toast(msg) { $("toast").textContent = msg; setTimeout(() => $("toast").textContent = "", 2600); }
-function chat(who, text) {
-  const d = document.createElement("div");
-  d.textContent = `${who}: ${text}`;
-  $("chatLog").appendChild(d); $("chatLog").scrollTop = 1e6;
-}
+function toast(msg) { $("toast").textContent = msg; setTimeout(() => $("toast").textContent = "", 3000); }
 function speak(text) {
-  // INTEGRATION: play recorded Mouhab voice lines / server TTS here.
-  // Fallback: masculine browser voice, phonetic Darija is in the text.
+  // Masculine browser-voice fallback; recorded Mouhab lines can replace this.
   try {
     const u = new SpeechSynthesisUtterance(text);
-    const v = speechSynthesis.getVoices().find(v => /ar/i.test(v.lang) && /male|hamed|naayf/i.test(v.name))
-      || speechSynthesis.getVoices().find(v => /ar/i.test(v.lang));
+    const voices = speechSynthesis.getVoices();
+    const v = voices.find(v => /ar/i.test(v.lang) && /male|hamed|naayf/i.test(v.name))
+      || voices.find(v => /ar/i.test(v.lang));
     if (v) u.voice = v;
     u.lang = "ar-MA"; u.pitch = 0.75; u.rate = 0.95;
     speechSynthesis.cancel(); speechSynthesis.speak(u);
   } catch { /* voice is optional */ }
 }
-function updateScore() { $("scoreBox").textContent = `${player} ${myScore} · ياسين ${friendScore}`; }
+async function api(path, opts = {}) {
+  const r = await fetch(path, {
+    method: opts.method || "GET",
+    headers: { "content-type": "application/json", ...(session ? { "x-player-token": session.token } : {}) },
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
+  return data;
+}
+function saveSession() {
+  if (session) localStorage.setItem("cafe-session", JSON.stringify(session));
+}
+function friendName() {
+  return state?.players.find(p => p.seat !== state.me.seat)?.name || "صاحبك";
+}
+function render() {
+  if (!state) return;
+  const me = state.players.find(p => p.seat === state.me.seat);
+  const friend = state.players.find(p => p.seat !== state.me.seat);
+  $("scoreBox").textContent =
+    `${me?.name || "نتا"} ${state.scores[state.me.seat]} · ${friend?.name || "…"} ${friend ? state.scores[friend.seat] : 0}`;
+  $("roomInfo").textContent = state.code
+    ? `الغرفة ${state.code} — شارك الرابط مع صاحبك: ${location.origin}/?room=${state.code}`
+    : "";
+  // Chat (append only new)
+  for (const m of state.chat) {
+    if (m.id <= lastChatId) continue;
+    lastChatId = m.id;
+    const d = document.createElement("div");
+    d.textContent = `${m.name}: ${m.text}`;
+    $("chatLog").appendChild(d);
+  }
+  $("chatLog").scrollTop = 1e6;
 
-function startGame() {
-  player = $("playerName").value.trim() || "محمد";
-  round = 0; myScore = 0; friendScore = 0; objected = false;
-  $("lobby").hidden = true; $("final").hidden = true; $("game").hidden = false;
-  updateScore(); setView("judge"); gavelHit = 1;
-  chat("الفهاماطور", "الجلسة بدات! اللي يكذب يخلّص الأتاي ⚖️");
-  speak("أهلاً بيكم فالقهوة. أنا الفهاماطور، واليوم غادي نعرف شكون الصادق.");
-  nextRound();
-}
-function nextRound() {
-  $("roundLabel").textContent = `الجولة ${round + 1} / ${QUESTIONS.length}`;
-  $("question").textContent = QUESTIONS[round];
-  $("answer").value = ""; $("answer").disabled = false;
-  $("submitBtn").disabled = false; $("objectBtn").disabled = true;
-  $("verdict").hidden = true; $("nextBtn").hidden = true;
-  setView("judge");
-}
-function localVerdict(answer) {
-  // Local stand-in for the AI judge. Longer, specific, funny = more points.
-  const len = answer.trim().length;
-  let mine = 4 + Math.min(4, Math.floor(len / 28));
-  if (/😂|ههه|ضحك/.test(answer)) mine += 1;
-  if (/\d/.test(answer)) mine += 1;
-  mine = Math.min(10, mine);
-  const his = 5 + Math.floor(Math.random() * 5);
-  return { mine, his, roast: ROASTS[round % ROASTS.length] };
-}
-$("submitBtn").onclick = () => {
-  const answer = $("answer").value.trim();
-  if (answer.length < 3) { toast("كتب جواب بصح، الفهاماطور كيتسنّى 👀"); return; }
-  $("answer").disabled = true; $("submitBtn").disabled = true;
-  chat(player, answer);
-  setView("friend");
-  setTimeout(() => {
-    chat("ياسين", FRIEND_ANSWERS[round]);
-    setView("judge"); gavelHit = 1;
-    const v = localVerdict(answer);
-    myScore += v.mine; friendScore += v.his; updateScore();
-    const winner = v.mine > v.his ? player : v.mine < v.his ? "ياسين" : "تعادل";
-    $("verdict").hidden = false;
-    $("verdict").textContent =
-      `⚖️ حكم الفهاماطور:\n${v.roast}\n${player}: ${v.mine}/10 · ياسين: ${v.his}/10\nالرابح فهاد الجولة: ${winner}`;
-    speak(`الحكم! ${player} خدا ${v.mine}، وياسين خدا ${v.his}.`);
-    $("objectBtn").disabled = objected;
-    $("nextBtn").hidden = false;
-    $("nextBtn").textContent = round === QUESTIONS.length - 1 ? "شوف الشهادة 🏆" : "الجولة الجاية ←";
-  }, 900);
-};
-$("objectBtn").onclick = () => {
-  if (objected) return; objected = true; $("objectBtn").disabled = true; gavelHit = 1;
-  const flip = Math.random() < 0.5;
-  if (flip) { myScore += 2; friendScore = Math.max(0, friendScore - 1); }
-  updateScore();
-  $("verdict").textContent += flip
-    ? "\n🔄 الاعتراض تقبل! قلبنا 6-9: +2 ليك، -1 لياسين."
-    : "\n🔄 الاعتراض ترفض! الفهاماطور ما كيتبدّلش رأيو بالساهل.";
-  speak(flip ? "الاعتراض تقبل! قلبنا ستة تسعود." : "الاعتراض ترفض، الحكم بقى هو هو.");
-};
-$("nextBtn").onclick = () => {
-  round++;
-  if (round >= QUESTIONS.length) {
-    $("game").hidden = true; $("final").hidden = false; gavelHit = 1;
-    const champ = myScore >= friendScore ? player : "ياسين";
+  if (state.phase === "lobby") {
+    $("lobby").hidden = false; $("game").hidden = true; $("final").hidden = true;
+    $("roomHint").textContent = `الغرفة ${state.code} واجدة ☕ صيفط الرابط لصاحبك يجلس جنبك: ${location.origin}/?room=${state.code}`;
+    return;
+  }
+  $("lobby").hidden = true;
+  if (state.phase === "final") {
+    $("game").hidden = true; $("final").hidden = false;
+    const [a, b] = state.players;
+    const champ = state.winner === "tie"
+      ? "تعادل! بجوجكم أبطال القهوة 🤝"
+      : `بطل القهوة: ${state.players.find(p => p.seat === state.winner)?.name}`;
     $("certificate").textContent =
-      `☕ محكمة القهوة — Betweenatna Café\nبطل القهوة: ${champ}\nالنتيجة: ${player} ${myScore} · ياسين ${friendScore}\nبتوقيع الفهاماطور ⚖️`;
-    speak(`سالات الجلسة. بطل القهوة هو ${champ}.`);
-  } else nextRound();
+      `☕ محكمة القهوة — Betweenatna Café\n${champ}\nالنتيجة: ${a?.name} ${state.scores[0]} · ${b?.name} ${state.scores[1]}\nبتوقيع الفهاماطور ⚖️`;
+    if (lastPhase !== "final") { gavelHit = 1; speak(`سالات الجلسة. ${champ}`); }
+    lastPhase = state.phase;
+    return;
+  }
+  $("final").hidden = true; $("game").hidden = false;
+  $("roundLabel").textContent = `الجولة ${state.round + 1} / ${state.totalRounds}`;
+  $("question").textContent = state.question;
+  const submitted = state.submitted.includes(state.me.seat);
+  const friendSubmitted = friend ? state.submitted.includes(friend.seat) : false;
+  if (state.phase === "playing") {
+    $("verdict").hidden = true; $("nextBtn").hidden = true; $("objectBtn").disabled = true;
+    $("answer").disabled = submitted;
+    if (submitted && document.activeElement !== $("answer")) $("answer").value = state.myAnswer || $("answer").value;
+    $("submitBtn").disabled = submitted;
+    $("submitBtn").textContent = submitted
+      ? (state.judging ? "الفهاماطور كيحكم… ⚖️" : `تسجّل جوابك — كنتسنّاو ${friendName()} 👀`)
+      : "صيفط الجواب";
+    if (friendSubmitted && !submitted) toast(`${friendName()} جاوب، دورك نتا 👀`);
+  }
+  if (state.phase === "verdict" && state.verdict) {
+    const v = state.verdict;
+    $("answer").disabled = true; $("submitBtn").disabled = true;
+    $("verdict").hidden = false;
+    const mine = v.scores[state.me.seat], his = v.scores[1 - state.me.seat];
+    const winner = mine > his ? me?.name : mine < his ? friendName() : "تعادل";
+    let text = `⚖️ حكم الفهاماطور:\n${v.roast}\n` +
+      `${v.names[0]}: «${v.answers[0]}» (${v.scores[0]}/10)\n` +
+      `${v.names[1]}: «${v.answers[1]}» (${v.scores[1]}/10)\nالرابح فهاد الجولة: ${winner}`;
+    if (v.objection) {
+      text += v.objection.accepted
+        ? `\n🔄 الاعتراض تقبل! قلبنا 6-9.`
+        : `\n🔄 الاعتراض ترفض! الفهاماطور ما كيتبدّلش رأيو بالساهل.`;
+    }
+    $("verdict").textContent = text;
+    $("objectBtn").disabled = state.objectionsUsed.includes(state.me.seat);
+    $("nextBtn").hidden = false;
+    $("nextBtn").textContent = state.round === state.totalRounds - 1 ? "شوف الشهادة 🏆" : "الجولة الجاية ←";
+    if (spokenVerdictRound !== state.round) {
+      spokenVerdictRound = state.round; gavelHit = 1; setView("judge");
+      speak(`الحكم! ${v.names[0]} خدا ${v.scores[0]}، و${v.names[1]} خدا ${v.scores[1]}.`);
+    }
+  }
+  lastPhase = state.phase;
+}
+async function refresh() {
+  if (!session) return;
+  try { state = await api(`/api/rooms/${session.code}/state`); render(); }
+  catch (e) { /* transient; next poll retries */ }
+}
+function startPolling() {
+  clearInterval(pollTimer); clearInterval(signalTimer);
+  pollTimer = setInterval(refresh, 1500);
+  signalTimer = setInterval(pollSignals, 1200);
+  refresh();
+}
+async function enterRoom(data) {
+  session = { code: data.code, seat: data.seat, token: data.token };
+  saveSession();
+  history.replaceState(null, "", `/?room=${data.code}`);
+  lastChatId = 0; $("chatLog").innerHTML = "";
+  startPolling();
+  toast(`دخلتي للغرفة ${data.code} ☕`);
+}
+$("soloBtn").onclick = async () => {
+  try { enterRoom(await api("/api/rooms", { method: "POST", body: { name: $("playerName").value, solo: true } })); }
+  catch (e) { toast(e.message); }
 };
-$("againBtn").onclick = startGame;
-$("soloBtn").onclick = startGame;
-
-/* Room code concept — INTEGRATION: Supabase Realtime room + presence. */
-$("roomBtn").onclick = () => {
-  const code = Math.random().toString(36).slice(2, 8).toUpperCase();
-  $("roomCode").value = code;
-  $("roomHint").textContent = `كود الغرفة: ${code} — شاركو مع صاحبك. (الديمو المحلي: غادي تلعب مع ياسين حتى يتركّب الأونلاين)`;
-  toast(`الغرفة ${code} واجدة ☕`);
+$("roomBtn").onclick = async () => {
+  try { enterRoom(await api("/api/rooms", { method: "POST", body: { name: $("playerName").value, solo: false } })); }
+  catch (e) { toast(e.message); }
 };
-$("joinBtn").onclick = () => {
+$("joinBtn").onclick = async () => {
   const code = $("roomCode").value.trim().toUpperCase();
   if (code.length < 4) { toast("دخّل كود صحيح"); return; }
-  toast(`دخلتي للغرفة ${code} — الديمو المحلي خدام`);
-  startGame();
+  try { enterRoom(await api(`/api/rooms/${code}/join`, { method: "POST", body: { name: $("playerName").value } })); }
+  catch (e) { toast(e.message); }
 };
-
-/* Chat (local demo; online = Supabase Realtime broadcast) */
-function sendChat() {
-  const text = $("chatInput").value.trim(); if (!text) return;
-  $("chatInput").value = ""; chat(player, text);
-  setTimeout(() => chat("ياسين", ["هههه بصح؟ 😂", "الفهاماطور سمعك 👀", "زيد أتاي وكمّل ☕"][Math.floor(Math.random() * 3)]), 700);
+$("copyLinkBtn").onclick = async () => {
+  if (!session) { toast("صاوب غرفة أولاً"); return; }
+  const link = `${location.origin}/?room=${session.code}`;
+  try { await navigator.clipboard.writeText(link); toast("تنسخ الرابط ✅ صيفطو لصاحبك"); }
+  catch { toast(link); }
+};
+$("submitBtn").onclick = async () => {
+  const text = $("answer").value.trim();
+  if (text.length < 3) { toast("كتب جواب بصح، الفهاماطور كيتسنّى 👀"); return; }
+  $("submitBtn").disabled = true;
+  try { state = await api(`/api/rooms/${session.code}/answer`, { method: "POST", body: { text } }); render(); }
+  catch (e) { toast(e.message); $("submitBtn").disabled = false; }
+};
+$("objectBtn").onclick = async () => {
+  try { state = await api(`/api/rooms/${session.code}/object`, { method: "POST", body: {} }); gavelHit = 1; render(); }
+  catch (e) { toast(e.message); }
+};
+$("nextBtn").onclick = async () => {
+  try {
+    state = await api(`/api/rooms/${session.code}/next`, { method: "POST", body: {} });
+    if (state.phase === "playing") $("answer").value = "";
+    render();
+  } catch (e) { toast(e.message); }
+};
+$("againBtn").onclick = () => $("soloBtn").click();
+async function sendChat() {
+  const text = $("chatInput").value.trim();
+  if (!text) return;
+  if (!session) { toast("دخل لغرفة أولاً"); return; }
+  $("chatInput").value = "";
+  try { state = await api(`/api/rooms/${session.code}/chat`, { method: "POST", body: { text } }); render(); }
+  catch (e) { toast(e.message); }
 }
 $("chatBtn").onclick = sendChat;
 $("chatInput").addEventListener("keydown", e => { if (e.key === "Enter") sendChat(); });
 
-/* Voice call concept — INTEGRATION: WebRTC mesh (2–4) + TURN fallback.
-   Signalling goes through the same Supabase Realtime channel as the room. */
-let micStream = null;
+/* ---------------- Voice call (WebRTC, signalling via API) ---------------- */
+let pc = null, micStream = null, remoteAudio = null, makingOffer = false;
+async function sendSignal(type, payload) {
+  if (!session) return;
+  await api(`/api/rooms/${session.code}/signal`, { method: "POST", body: { type, payload } }).catch(() => {});
+}
+async function ensurePeer() {
+  if (pc) return pc;
+  const { iceServers, turn } = await api("/api/ice");
+  pc = new RTCPeerConnection({ iceServers });
+  pc.onicecandidate = e => { if (e.candidate) sendSignal("ice", e.candidate.toJSON()); };
+  pc.ontrack = e => {
+    if (!remoteAudio) { remoteAudio = new Audio(); remoteAudio.autoplay = true; }
+    remoteAudio.srcObject = e.streams[0];
+    toast(`متصل صوتياً مع ${friendName()} 🎙️`);
+  };
+  pc.onconnectionstatechange = () => {
+    if (["failed", "disconnected"].includes(pc.connectionState)) {
+      toast(turn ? "المكالمة تقطعات، عاود جرّب" : "المكالمة ما وصلاتش — الشبكة يمكن تحتاج TURN (شوف README)");
+    }
+  };
+  if (micStream) micStream.getTracks().forEach(t => pc.addTrack(t, micStream));
+  return pc;
+}
+async function pollSignals() {
+  if (!session) return;
+  let data;
+  try { data = await api(`/api/rooms/${session.code}/signals?since=${lastSignalId}`); }
+  catch { return; }
+  for (const sig of data.signals) {
+    lastSignalId = Math.max(lastSignalId, sig.id);
+    try {
+      const peer = await ensurePeer();
+      if (sig.type === "offer") {
+        await peer.setRemoteDescription(sig.payload);
+        const answer = await peer.createAnswer();
+        await peer.setLocalDescription(answer);
+        await sendSignal("answer", peer.localDescription.toJSON());
+      } else if (sig.type === "answer") {
+        await peer.setRemoteDescription(sig.payload);
+      } else if (sig.type === "ice") {
+        await peer.addIceCandidate(sig.payload).catch(() => {});
+      } else if (sig.type === "bye") {
+        toast(`${friendName()} قطع المكالمة`);
+      }
+    } catch { /* stale signal */ }
+  }
+}
 $("voiceBtn").onclick = async () => {
+  if (!session) { toast("دخل لغرفة أولاً"); return; }
   if (micStream) {
     micStream.getTracks().forEach(t => t.stop()); micStream = null;
-    $("voiceBtn").textContent = "🎙️ مكالمة"; toast("تقطعات المكالمة"); return;
+    if (pc) { pc.close(); pc = null; }
+    sendSignal("bye", null);
+    $("voiceBtn").textContent = "🎙️ مكالمة"; toast("تقطعات المكالمة");
+    return;
   }
   try {
     micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    $("voiceBtn").textContent = "🔇 قطع المكالمة";
-    toast("الميكرو خدام — الربط مع صاحبك كيتركّب بـ WebRTC + TURN (شوف README)");
-  } catch { toast("ما قدرناش نشغّلو الميكرو 🎙️"); }
+  } catch { toast("ما قدرناش نشغّلو الميكرو 🎙️"); return; }
+  $("voiceBtn").textContent = "🔇 قطع المكالمة";
+  const peer = await ensurePeer();
+  micStream.getTracks().forEach(t => {
+    if (!peer.getSenders().some(s => s.track === t)) peer.addTrack(t, micStream);
+  });
+  // Host (seat 0) initiates the offer; friend answers via signalling.
+  if (session.seat === 0 && !makingOffer) {
+    makingOffer = true;
+    const offer = await peer.createOffer();
+    await peer.setLocalDescription(offer);
+    await sendSignal("offer", peer.localDescription.toJSON());
+    makingOffer = false;
+    toast("كنعيّط لصاحبك… خاصو حتى هو يضغط مكالمة 🎙️");
+  } else {
+    toast("الميكرو خدام — كنتسنّاو صاحبك يعيّط 🎙️");
+  }
 };
 
-chat("الفهاماطور", "أهلاً بيكم فالقهوة ☕ جالسين؟ نبداو الجلسة.");
-chat("ياسين", "أنا جنبك أ صاحبي، غير ما تفضحنيش 😂");
+/* Restore session / invite link */
+(function init() {
+  const params = new URLSearchParams(location.search);
+  const room = params.get("room");
+  if (room) $("roomCode").value = room.toUpperCase();
+  try {
+    const saved = JSON.parse(localStorage.getItem("cafe-session") || "null");
+    if (saved && (!room || saved.code === room.toUpperCase())) {
+      session = saved;
+      startPolling();
+    }
+  } catch { /* fresh start */ }
+})();
