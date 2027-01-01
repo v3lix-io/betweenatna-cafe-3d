@@ -9,14 +9,15 @@ const canvas = document.getElementById("scene");
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x2a160c);
-scene.fog = new THREE.Fog(0x2a160c, 8, 22);
+scene.background = new THREE.Color(0x9fd4ef); // scene 3: daytime alley sky
+scene.fog = new THREE.Fog(0xbfe3f2, 14, 34);
 const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 60);
 camera.position.set(-0.55, 1.55, 1.55); // seated, first person
 
-scene.add(new THREE.AmbientLight(0xffe0b3, 0.75));
-const warm = new THREE.PointLight(0xffb45e, 28, 14); warm.position.set(0, 3.1, -0.4); scene.add(warm);
-const fill = new THREE.PointLight(0x7fb4ff, 6, 12); fill.position.set(-3, 2.4, 2); scene.add(fill);
+scene.add(new THREE.HemisphereLight(0xcfeaff, 0x9a7a55, 1.15));
+const sun = new THREE.DirectionalLight(0xfff2cf, 2.4);
+sun.position.set(-4, 7, 3); scene.add(sun);
+const warm = new THREE.PointLight(0xffd9a0, 7, 10); warm.position.set(0, 2.6, 0.6); scene.add(warm);
 
 const mat = (c, r = 0.85) => new THREE.MeshStandardMaterial({ color: c, roughness: r });
 function box(w, h, d, c, x, y, z, parent = scene) {
@@ -32,42 +33,218 @@ function ball(r, c, x, y, z, parent = scene) {
   m.position.set(x, y, z); parent.add(m); return m;
 }
 
-// Floor (zellige-ish checker), walls, back counter
-for (let i = -5; i < 6; i++) for (let j = -5; j < 4; j++)
-  box(1, 0.04, 1, (i + j) % 2 ? 0x175e63 : 0xe8dcc0, i, -0.02, j - 1);
-box(12, 4.2, 0.2, 0x8a5a33, 0, 2.1, -4.2);
-box(0.2, 4.2, 10, 0x74492a, -4.6, 2.1, -0.5);
-box(0.2, 4.2, 10, 0x74492a, 4.6, 2.1, -0.5);
-box(5.6, 1.05, 0.7, 0x4a2c15, 0, 0.52, -3.7);           // counter
-box(5.8, 0.08, 0.85, 0xd9a441, 0, 1.08, -3.7);
-for (let i = -2; i <= 2; i++) cyl(0.09, 0.09, 0.34, [0xc0392b, 0x27864a, 0xd9a441, 0x2e6fb7, 0x8e44ad][i + 2], i * 0.9, 1.3, -3.7);
-// Menu board + clock
-box(2.2, 1.1, 0.06, 0x1d2b22, -2.4, 2.7, -4.05);
-cyl(0.34, 0.34, 0.05, 0xf5ead2, 2.5, 2.9, -4.05).rotation.x = Math.PI / 2;
-// String lights + lanterns
-const bulbs = [];
-for (let i = 0; i < 14; i++) {
-  const x = -3.9 + i * 0.6, y = 3.25 - Math.sin(i / 13 * Math.PI) * 0.35;
-  const b = ball(0.055, i % 2 ? 0xffd98a : 0xff9d5c, x, y, -2.2);
-  b.material = new THREE.MeshBasicMaterial({ color: i % 2 ? 0xffd98a : 0xff9d5c });
-  bulbs.push(b);
+// Scene 3 — narrow Moroccan alley, daytime: cobbles, tall walls, windows,
+// shutters, doors, laundry overhead, plastic chairs, plants and the cat.
+const cobble = [0xb8a88f, 0xa89880, 0xc4b49a, 0x9c8c74];
+for (let i = -5; i < 6; i++) for (let j = -6; j < 5; j++)
+  box(0.96, 0.04, 0.96, cobble[Math.abs(i * 3 + j) % 4], i, -0.02, j - 1);
+// Alley walls (narrow: buildings close on both sides) + back building
+box(9, 6.4, 0.25, 0xe6d3ae, 0, 3.2, -4.35);                    // back building
+box(0.25, 6.4, 12, 0xdfc49c, -3.55, 3.2, -0.6);                // left building
+box(0.25, 6.4, 12, 0xe9d8b8, 3.55, 3.2, -0.6);                 // right building
+box(9, 0.55, 0.3, 0xc9a86f, 0, 0.28, -4.3);                    // worn base band
+for (const sx of [-1, 1]) box(0.3, 0.55, 12, 0xbf9c66, sx * 3.52, 0.28, -0.6);
+// Painted doors in the back wall + side doors
+for (const [x, c] of [[-3.1, 0x175e63], [3.05, 0x7a3b12]]) {
+  box(0.92, 2.15, 0.1, c, x, 1.08, -4.18);
+  box(0.98, 0.1, 0.13, 0xf3ead6, x, 2.2, -4.17);
+  ball(0.045, 0xd9a441, x + 0.32, 1.05, -4.1);
 }
-for (const x of [-2.6, 0, 2.6]) {
-  cyl(0.02, 0.02, 0.7, 0x333333, x, 3.7, -0.6);
-  const lamp = cyl(0.16, 0.24, 0.42, 0xd9a441, x, 3.15, -0.6);
-  lamp.material = new THREE.MeshStandardMaterial({ color: 0xd9a441, emissive: 0x7a4a00, roughness: 0.4, metalness: 0.5 });
+for (const [sx, z, c] of [[-1, -2.9, 0x2a6f8f], [1, -3.1, 0x8e3b2f], [-1, 1.9, 0x3f7a4a]]) {
+  box(0.1, 2.1, 0.95, c, sx * 3.4, 1.05, z);
+  box(0.13, 0.1, 1.02, 0xf3ead6, sx * 3.4, 2.15, z);
 }
-// Side tables + chairs + café cat
-for (const [x, z] of [[-3.1, -1.4], [3.1, -1.6], [-3.2, 1.2], [3.2, 1.1]]) {
-  cyl(0.55, 0.55, 0.06, 0x6b4423, x, 0.78, z);
-  cyl(0.05, 0.08, 0.78, 0x3a2412, x, 0.39, z);
-  box(0.45, 0.06, 0.45, 0x8a5a33, x + 0.85, 0.48, z);
-  box(0.45, 0.55, 0.06, 0x8a5a33, x + 1.06, 0.78, z);
+// Windows with shutters (back wall + side walls); one is the gossip window
+function windowUnit(x, y, z, ry = 0, shutterColor = 0x2a7a8f) {
+  const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = ry; scene.add(g);
+  box(0.92, 1.22, 0.08, 0x2b2118, 0, 0, 0, g);                 // dark opening
+  box(1.04, 0.09, 0.14, 0xf3ead6, 0, 0.66, 0.03, g);           // lintel
+  box(1.08, 0.09, 0.22, 0xe8dcc0, 0, -0.66, 0.06, g);          // sill
+  box(0.07, 1.3, 0.1, 0xf3ead6, -0.5, 0, 0.02, g);
+  box(0.07, 1.3, 0.1, 0xf3ead6, 0.5, 0, 0.02, g);
+  const shutters = [];
+  for (const sx of [-1, 1]) {
+    const hinge = new THREE.Group(); hinge.position.set(sx * 0.46, 0, 0.07); g.add(hinge);
+    const panel = box(0.44, 1.18, 0.045, shutterColor, -sx * 0.22, 0, 0, hinge);
+    for (let i = 0; i < 5; i++) box(0.38, 0.045, 0.02, 0x1d4e5c, -sx * 0.22, -0.42 + i * 0.21, 0.035, hinge);
+    hinge.rotation.y = sx * 2.45;                               // parked open flat
+    shutters.push({ hinge, sx });
+  }
+  return { g, shutters };
 }
-const cat = new THREE.Group(); cat.position.set(2.15, 0.82, -1.55); scene.add(cat);
+windowUnit(2.55, 3.55, -4.2, 0, 0x3f7a4a);
+windowUnit(-3.4, 3.3, -1.6, Math.PI / 2, 0x8e3b2f);
+windowUnit(3.4, 3.45, -0.7, -Math.PI / 2, 0x2a7a8f);
+windowUnit(-3.4, 2.5, 2.6, Math.PI / 2, 0xd9a441);
+windowUnit(3.4, 2.6, 2.4, -Math.PI / 2, 0x175e63);
+// THE gossip window (upper left of back wall) — shutters start closed
+const gossipWin = windowUnit(-2.55, 3.55, -4.2, 0, 0x2a7a8f);
+gossipWin.shutters.forEach(({ hinge }) => hinge.rotation.y = 0);
+// Small balcony rail + flower pots under side windows
+for (const [x, z] of [[-3.25, -1.6], [3.25, -0.7]]) {
+  for (let i = 0; i < 5; i++) cyl(0.018, 0.018, 0.42, 0x333333, x, 2.55, z - 0.4 + i * 0.2);
+  cyl(0.02, 0.02, 0.9, 0x333333, x, 2.77, z).rotation.x = Math.PI / 2;
+}
+const swayers = []; // laundry + plants sway in the alley breeze
+function plant(x, z, s = 1) {
+  const g = new THREE.Group(); g.position.set(x, 0, z); scene.add(g);
+  cyl(0.19 * s, 0.14 * s, 0.34 * s, 0xb5541c, 0, 0.17 * s, 0, g);
+  const leaves = new THREE.Group(); leaves.position.y = 0.34 * s; g.add(leaves);
+  for (let i = 0; i < 6; i++) {
+    const a = i / 6 * Math.PI * 2;
+    const leaf = ball(0.17 * s, i % 2 ? 0x3f7a4a : 0x2e6b3e, Math.cos(a) * 0.16 * s, 0.24 * s, Math.sin(a) * 0.16 * s, leaves);
+    leaf.scale.set(0.7, 1.25, 0.7); leaf.rotation.z = Math.cos(a) * 0.5;
+  }
+  swayers.push({ g: leaves, p: Math.random() * 6, a: 0.05 });
+  return g;
+}
+plant(-3.05, -3.7); plant(3.05, -3.75, 1.2); plant(-3.1, 0.4, 0.9); plant(3.12, 0.9, 0.85);
+// Laundry lines across the alley overhead
+function laundry(y, z, items) {
+  cyl(0.012, 0.012, 7, 0x555555, 0, y, z).rotation.z = Math.PI / 2;
+  items.forEach(([x, w, h, c], i) => {
+    const pivot = new THREE.Group(); pivot.position.set(x, y, z); scene.add(pivot);
+    const cloth = box(w, h, 0.025, c, 0, -h / 2, 0, pivot);
+    cloth.material = new THREE.MeshStandardMaterial({ color: c, roughness: 0.95, side: THREE.DoubleSide });
+    box(w * 0.9, 0.06, 0.03, 0xffffff, 0, -h + 0.05, 0, pivot).material =
+      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, side: THREE.DoubleSide });
+    swayers.push({ g: pivot, p: i * 1.3 + z, a: 0.09 });
+  });
+}
+laundry(4.55, -2.7, [[-2.4, 0.85, 1.05, 0xf3ead6], [-1.35, 0.7, 0.9, 0x7fb4d9], [-0.4, 0.95, 1.15, 0xe88ca0], [0.75, 0.65, 0.85, 0xf5d76e], [1.8, 0.9, 1.0, 0x9fd4a8], [2.75, 0.6, 0.8, 0xf3ead6]]);
+laundry(4.95, 0.9, [[-2.7, 0.7, 0.9, 0xd96c4f], [-1.7, 0.95, 1.1, 0xf3ead6], [-0.55, 0.65, 0.8, 0x5b8fd9], [0.55, 0.85, 1.0, 0xf0b8c8], [1.75, 0.7, 0.9, 0x8fd0c2], [2.7, 0.8, 0.95, 0xf5d76e]]);
+// Plastic café chairs + small tables along the alley
+function plasticChair(x, z, ry, c) {
+  const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry; scene.add(g);
+  box(0.46, 0.05, 0.44, c, 0, 0.46, 0, g);
+  const back = box(0.46, 0.52, 0.045, c, 0, 0.78, 0.23, g); back.rotation.x = 0.1;
+  box(0.38, 0.07, 0.03, 0xffffff, 0, 0.92, 0.26, g).rotation.x = 0.1;
+  for (const [lx, lz] of [[-0.19, -0.18], [0.19, -0.18], [-0.19, 0.18], [0.19, 0.18]])
+    cyl(0.028, 0.034, 0.46, c, lx, 0.23, lz, g);
+  return g;
+}
+plasticChair(-2.55, -1.35, 0.7, 0x2e6fb7); plasticChair(-2.0, -0.75, -2.2, 0xd94f3d);
+plasticChair(2.5, -1.75, -0.6, 0x2e9e6b); plasticChair(2.95, -0.95, 2.6, 0xf5d76e);
+plasticChair(-2.75, 1.35, 2.4, 0xf0f0f0); plasticChair(2.8, 1.5, -2.5, 0x2e6fb7);
+for (const [x, z] of [[-2.35, -1.05], [2.62, -1.35]]) {
+  cyl(0.42, 0.42, 0.05, 0xf3ead6, x, 0.68, z);
+  cyl(0.04, 0.06, 0.68, 0x777777, x, 0.34, z);
+  cyl(0.05, 0.04, 0.12, 0xb5541c, x + 0.15, 0.77, z + 0.1); // forgotten tea glass
+}
+// Café cat asleep on the green plastic chair
+const cat = new THREE.Group(); cat.position.set(2.5, 0.5, -1.75); cat.rotation.y = -0.6; scene.add(cat);
 ball(0.16, 0xe8913a, 0, 0.05, 0, cat).scale.set(1.25, 0.75, 0.9);
 ball(0.11, 0xf0a04b, 0.2, 0.13, 0, cat);
-for (const s of [-1, 1]) { const ear = cyl(0.001, 0.045, 0.1, 0xe8913a, 0.2, 0.26, s * 0.06, cat, 4); ear.rotation.x = s * 0.25; }
+for (const sd of [-1, 1]) { const ear = cyl(0.001, 0.045, 0.1, 0xe8913a, 0.2, 0.26, sd * 0.06, cat, 4); ear.rotation.x = sd * 0.25; }
+const catTail = cyl(0.025, 0.035, 0.34, 0xe8913a, -0.24, 0.1, 0.12, cat); catTail.rotation.z = 1.15;
+
+/* --- Ambient life 1: swallows crossing the alley (~every 16s) --- */
+const birds = [];
+function swallow(off) {
+  const g = new THREE.Group(); scene.add(g);
+  const body = ball(0.09, 0x24304a, 0, 0, 0, g); body.scale.set(1.9, 0.75, 0.8);
+  ball(0.055, 0xf3ead6, 0.1, -0.035, 0, g).scale.set(1.3, 0.7, 0.9); // pale belly
+  ball(0.06, 0x8e3b2f, 0.17, 0.01, 0, g);                              // rusty throat
+  const wings = [];
+  for (const sd of [-1, 1]) {
+    const pivot = new THREE.Group(); pivot.position.set(0, 0.04, sd * 0.05); g.add(pivot);
+    const wing = box(0.34, 0.015, 0.42, 0x2c3a5c, -0.06, 0, sd * 0.24, pivot);
+    wing.rotation.y = sd * 0.45;                                        // swept-back wing
+    wings.push({ pivot, sd });
+    const fork = box(0.26, 0.012, 0.045, 0x24304a, -0.28, 0, sd * 0.07, g);
+    fork.rotation.y = -sd * 0.38;                                       // forked tail
+  }
+  g.visible = false;
+  birds.push({ g, wings, off });
+}
+for (let i = 0; i < 5; i++) swallow(i);
+const BIRD_PERIOD = 16, BIRD_FLIGHT = 4.6;
+function updateBirds(t) {
+  const cyc = t % BIRD_PERIOD;
+  birds.forEach((b, i) => {
+    const lt = cyc - i * 0.38;                       // staggered flock
+    if (lt < 0 || lt > BIRD_FLIGHT) { b.g.visible = false; return; }
+    b.g.visible = true;
+    const k = lt / BIRD_FLIGHT;
+    const dir = Math.floor(t / BIRD_PERIOD) % 2 ? -1 : 1; // alternate direction
+    b.g.position.set(dir * (-6.5 + k * 13), 4.35 + Math.sin(k * Math.PI) * 0.55 + (i % 3) * 0.22,
+      -2.9 + (i - 2) * 0.42 + Math.sin(lt * 2 + i) * 0.12);
+    b.g.rotation.y = dir > 0 ? 0 : Math.PI;
+    b.g.rotation.z = Math.sin(lt * 3 + i) * 0.18;
+    const flap = Math.sin(t * 17 + i * 1.7) * 0.85;
+    b.wings.forEach(({ pivot, sd }) => pivot.rotation.x = sd * flap);
+  });
+}
+
+/* --- Ambient life 2: gossip woman peeking from the shuttered window (~19s) --- */
+const gossip = new THREE.Group();
+gossip.position.set(-2.55, 3.18, -4.45); scene.add(gossip); // hidden behind wall
+cyl(0.2, 0.3, 0.55, 0x7a3b6e, 0, 0.05, 0, gossip);           // djellaba torso
+const gossipHead = new THREE.Group(); gossipHead.position.set(0, 0.52, 0); gossip.add(gossipHead);
+ball(0.19, 0xd9a06b, 0, 0, 0, gossipHead);
+const scarf = ball(0.215, 0xc23b6e, 0, 0.07, 0.04, gossipHead); scarf.scale.set(1, 0.85, 1);
+ball(0.2, 0xe88ca0, 0, -0.1, 0.09, gossipHead).scale.set(0.95, 0.8, 0.7); // scarf drape
+for (const sx of [-1, 1]) {
+  ball(0.03, 0x1a120b, sx * 0.07, 0.03, 0.175, gossipHead);  // wide curious eyes
+  ball(0.045, 0xffffff, sx * 0.07, 0.045, 0.165, gossipHead).scale.set(1, 1, 0.45);
+  const brow = box(0.09, 0.018, 0.02, 0x3a2412, sx * 0.075, 0.11, 0.18, gossipHead);
+  brow.rotation.z = -sx * 0.35;                                // raised brows
+}
+ball(0.032, 0xd9a06b, 0, -0.03, 0.19, gossipHead);
+const gossipMouth = ball(0.035, 0x8e2f45, 0, -0.11, 0.17, gossipHead);
+gossipMouth.scale.set(1.25, 0.55, 0.5);
+const gossipArm = new THREE.Group(); gossipArm.position.set(0.24, 0.28, 0.05); gossip.add(gossipArm);
+cyl(0.055, 0.048, 0.42, 0x7a3b6e, 0, -0.2, 0, gossipArm);
+ball(0.06, 0xd9a06b, 0, -0.44, 0, gossipArm);
+const gossipArmL = new THREE.Group(); gossipArmL.position.set(-0.24, 0.28, 0.05); gossip.add(gossipArmL);
+cyl(0.055, 0.048, 0.42, 0x7a3b6e, 0, -0.2, 0, gossipArmL);
+ball(0.06, 0xd9a06b, 0, -0.44, 0, gossipArmL);
+// Speech bubble sprite: «سمعت كلشي! 👀»
+function textSprite(text) {
+  const cv = document.createElement("canvas"); cv.width = 512; cv.height = 192;
+  const ctx = cv.getContext("2d");
+  ctx.fillStyle = "#fffdf5"; ctx.strokeStyle = "#7a3b6e"; ctx.lineWidth = 8;
+  ctx.beginPath(); ctx.roundRect(14, 14, 484, 128, 42); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(150, 138); ctx.lineTo(190, 182); ctx.lineTo(225, 138);
+  ctx.closePath(); ctx.fillStyle = "#fffdf5"; ctx.fill(); ctx.stroke();
+  ctx.fillStyle = "#33200a"; ctx.font = "bold 62px system-ui, Tahoma, sans-serif";
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.fillText(text, 256, 80);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false }));
+  sp.scale.set(1.55, 0.58, 1); sp.visible = false; scene.add(sp);
+  return sp;
+}
+const gossipBubble = textSprite("سمعت كلشي! 👀");
+gossipBubble.position.set(-1.55, 4.35, -3.9);
+const GOSSIP_PERIOD = 19;
+const smooth = k => { k = THREE.MathUtils.clamp(k, 0, 1); return k * k * (3 - 2 * k); };
+function updateGossip(t) {
+  const c = t % GOSSIP_PERIOD;
+  // 0–11 hidden · 11–12.2 shutters creak + peek out · 12.2–15.2 hand-to-ear
+  // listening · 15.2–16.8 reacts «سمعت كلشي!» · 16.8–18 retreats, shutters shut
+  const peek = smooth((c - 11) / 1.2) * (1 - smooth((c - 16.8) / 1.2));
+  const listen = smooth((c - 12.2) / 0.7) * (1 - smooth((c - 15.2) / 0.4));
+  const react = smooth((c - 15.2) / 0.35) * (1 - smooth((c - 16.8) / 0.5));
+  gossip.visible = peek > 0.01;
+  gossip.position.z = -4.45 + peek * 0.42;                    // emerges to the sill
+  gossip.position.y = 3.18 + peek * 0.14 + Math.sin(t * 2.4) * 0.012 * peek;
+  gossip.position.x = -2.55 + Math.sin(t * 0.9) * 0.05 * listen; // leans to hear
+  gossipWin.shutters.forEach(({ hinge, sx }) =>
+    hinge.rotation.y = sx * peek * 2.1);                      // shutters swing open/shut
+  gossipHead.rotation.z = listen * 0.38 + Math.sin(t * 7) * 0.06 * react; // ear tilt, then shake
+  gossipHead.rotation.y = Math.sin(t * 1.6) * 0.22 * listen;
+  gossipArm.rotation.z = -listen * 2.25 - react * 0.9;        // hand cupped to ear
+  gossipArm.rotation.x = -listen * 0.35 - react * 0.85;       // then hand to mouth
+  gossipArmL.rotation.x = -peek * 0.75;                       // grips the sill
+  gossipMouth.scale.set(1.25 + react * 0.5, 0.55 + react * 1.15, 0.5); // gasp
+  gossipBubble.visible = react > 0.25;
+  if (gossipBubble.visible) {
+    const pop = 0.75 + react * 0.35 + Math.sin(t * 9) * 0.02;
+    gossipBubble.scale.set(1.55 * pop, 0.58 * pop, 1);
+    gossipBubble.position.y = 4.35 + Math.sin(t * 5) * 0.03;
+  }
+}
 
 // Main table + tea tray + glasses + steam
 cyl(0.95, 0.95, 0.07, 0x7a4a22, 0, 0.8, 0);
@@ -137,14 +314,6 @@ const archTrim = new THREE.Mesh(new THREE.TorusGeometry(1.35, 0.05, 8, 40, Math.
   new THREE.MeshStandardMaterial({ color: 0xd9a441, metalness: 0.6, roughness: 0.35 }));
 archTrim.position.set(0, 3.05, -2.48); scene.add(archTrim);
 ball(0.11, 0xd9a441, 0, 4.55, -2.65); // finial
-// Hanging lanterns with glow cores
-for (const x of [-1.9, 1.9]) {
-  cyl(0.015, 0.015, 0.55, 0x222222, x, 3.85, -1.9);
-  const cage = cyl(0.13, 0.19, 0.38, 0xb57e1e, x, 3.35, -1.9, scene, 8);
-  cage.material = new THREE.MeshStandardMaterial({ color: 0xb57e1e, emissive: 0x8a5200, metalness: 0.7, roughness: 0.3, transparent: true, opacity: 0.92 });
-  const core = ball(0.075, 0xffd98a, x, 3.35, -1.9);
-  core.material = new THREE.MeshBasicMaterial({ color: 0xffe6a8 }); bulbs.push(core);
-}
 const gavel = new THREE.Group(); gavel.position.set(0, -0.52, 0); judge.armR.add(gavel);
 cyl(0.018, 0.018, 0.3, 0x7a4a22, 0, -0.12, 0, gavel);
 cyl(0.05, 0.05, 0.16, 0x9a6228, 0, -0.28, 0, gavel).rotation.z = Math.PI / 2;
@@ -194,8 +363,11 @@ function animate() {
   judge.armL.rotation.x = -0.55 + Math.sin(t * 1.1) * 0.14;
   gavelHit = Math.max(0, gavelHit - 0.03);
   judge.armR.rotation.x = -0.7 - Math.sin(Math.min(1, gavelHit) * Math.PI) * 0.85 + Math.sin(t * 0.9) * 0.05;
-  cat.position.y = 0.82 + Math.sin(t * 2.2) * 0.008;
-  bulbs.forEach((b, i) => b.scale.setScalar(1 + Math.sin(t * 3 + i) * 0.12));
+  cat.position.y = 0.5 + Math.sin(t * 2.2) * 0.008;   // breathing on her chair
+  catTail.rotation.x = Math.sin(t * 1.8) * 0.35;      // lazy tail flicks
+  swayers.forEach(({ g, p, a }) => { g.rotation.x = Math.sin(t * 1.4 + p) * a; g.rotation.z = Math.cos(t * 1.1 + p) * a * 0.6; });
+  updateBirds(t);
+  updateGossip(t);
   steam.forEach(({ s, x, z, p }) => {
     const k = ((t * 0.35 + p) % 1);
     s.position.set(x + Math.sin(t * 2 + p) * 0.03, 1.05 + k * 0.42, z);

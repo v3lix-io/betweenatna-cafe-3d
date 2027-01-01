@@ -1,6 +1,8 @@
 # Betweenatna Café 3D ☕
 
-A funny Moroccan café game: you and your friend sit side by side at a café
+A funny Moroccan café game set in a narrow daytime alley (scene 3: plastic
+chairs, laundry overhead, café cat, swallows crossing, and a gossip woman
+who peeks from a shuttered window): you and your friend sit side by side at a café
 table, **Fhamateur** the AI judge sits opposite, asks Darija questions and
 confessions, roasts your answers and scores them. 5 rounds, one objection
 «قلّب 6-9» per player, table chat, voice call, and a café-champion
