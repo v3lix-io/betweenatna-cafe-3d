@@ -45,6 +45,7 @@ All optional; copy `.env.example` values into your shell/host env.
 | `GROQ_MODEL` | `openai/gpt-oss-120b` | Groq model |
 | `STUN_URL` | `stun:stun.l.google.com:19302` | WebRTC STUN |
 | `TURN_URL` | — | WebRTC TURN, e.g. `turn:host:3478` (needed on strict NAT/CGNAT) |
+| `DISCONNECT_SKIP_MS` | `30000` | Offline time before skip is offered |
 | `TURN_USERNAME` / `TURN_CREDENTIAL` | — | TURN credentials (sent to clients by design; prefer short-lived credentials from your TURN provider) |
 
 AI judge order: Gemini → Groq → **local fallback** (length/humour scoring
@@ -76,8 +77,14 @@ with canned Darija roasts). The game is fully playable with no keys.
 - **Withheld answers:** state never includes the other player's answer
   until both submitted and the verdict is out (`verdict.answers`).
 - **Rounds:** `POST …/answer`, then `POST …/object` (once per player per
-  game, verdict phase only), `POST …/next` advances; after round 5 the
-  phase is `final` with `winner` = seat or `"tie"`.
+  game, verdict phase only), `POST …/next` marks you ready and advances
+  only when **both** players are ready; after round 5 the phase is
+  `final` with `winner` = seat or `"tie"`.
+- **Disconnect skip:** if the other player is offline longer than
+  `DISCONNECT_SKIP_MS` (default 30000), state exposes `canSkip` and
+  `POST …/skip` judges/advances without them.
+- **Prompt guard:** player answers are wrapped as untrusted data in the
+  AI-judge prompt; instructions inside answers are ignored.
 - **Chat:** `POST …/chat`; last 50 messages ride along in state.
 - **Voice:** WebRTC peer-to-peer audio; signalling via
   `POST …/signal {type: offer|answer|ice|bye, payload}` and the signals
@@ -96,8 +103,10 @@ with canned Darija roasts). The game is fully playable with no keys.
   a free option is Metered.ca's TURN tier or self-hosted coturn.
 - **AI judge** needs a Gemini or Groq key for real Darija verdicts;
   without one the local fallback scores but does not really read answers.
-- **Fhamateur voice** in the client is a masculine browser-TTS fallback;
-  recorded voice lines can be dropped into `speak()` in `src/main.js`.
+- **Mouhab voice lines** in the client are masculine Darija TTS written
+  with harakat (intro/question/verdict/objection/final in `MOUHAB_LINES`).
+  Recorded Mouhab mp3 lines are **not bundled** in this repo; drop files
+  in and play them from `speak()` in `src/main.js`.
 - Rooms are never cleaned up automatically; old rows stay in SQLite
   (fine for a friends game; add a cron/`DELETE` if you host it long-term).
 - Two players per room by design (you + friend beside you).

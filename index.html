@@ -17,7 +17,7 @@
       <h1>☕ Betweenatna Café 3D</h1>
       <p>جلسة فالقهوة — صاحبك جنبك، والفهاماطور قدامك</p>
     </div>
-    <div class="score" id="scoreBox">نتا 0 · ياسين 0</div>
+    <div class="score" id="scoreBox" dir="ltr"><bdi>نتا</bdi> <span dir="ltr">0</span> · <bdi>ياسين</bdi> <span dir="ltr">0</span></div>
   </header>
 
   <nav class="lookbar" aria-label="النظر">
@@ -48,6 +48,7 @@
     <section id="game" hidden>
       <div class="round" id="roundLabel">الجولة 1 / 5</div>
       <h2 id="question"></h2>
+      <div id="chips" class="chips" aria-label="أجوبة سريعة"></div>
       <textarea id="answer" rows="3" maxlength="280" placeholder="كتب جوابك هنا… بلا كذوب، الفهاماطور كيشوف 😏"></textarea>
       <div class="row">
         <button id="submitBtn" class="primary" type="button">صيفط الجواب</button>
@@ -55,6 +56,7 @@
       </div>
       <div id="verdict" class="verdict" hidden></div>
       <button id="nextBtn" class="primary" type="button" hidden>الجولة الجاية ←</button>
+      <button id="skipBtn" type="button" hidden>⏭️ صاحبك غاب؟ تخطّى</button>
     </section>
 
     <section id="final" hidden>

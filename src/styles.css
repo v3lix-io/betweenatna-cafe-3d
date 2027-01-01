@@ -33,3 +33,10 @@ label { display: grid; gap: 6px; margin-top: 10px; }
   button { padding: 10px 14px; font-size: 15px; }
   .chatlog { max-height: 64px; }
 }
+
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.chips button{min-height:44px;border-radius:999px;background:rgba(255,217,138,.16);font-size:14px}
+.score{direction:ltr;unicode-bidi:isolate}
+.score bdi{unicode-bidi:isolate}
+#skipBtn{width:100%;margin-top:8px}
+@media (max-width:760px){.panel{max-height:42vh}}

@@ -111,6 +111,40 @@ const judge = person({ skin: 0xb97a4e, shirt: 0x3d2b5c, hair: 0xe8e2d4, x: 0, z:
 const turban = ball(0.24, 0xf3ead6, 0, 0.17, 0.02, judge.head); turban.scale.set(1, 0.62, 1);
 ball(0.07, 0xd9a441, 0, 0.24, -0.16, judge.head);
 const beard = ball(0.17, 0xe8e2d4, 0, -0.17, -0.1, judge.head); beard.scale.set(0.9, 1.15, 0.75);
+// Detailed Fhamateur: green robe, round gold glasses, tasbih, Moroccan arch
+judge.torso.material = mat(0x1f6b4a, 0.75);
+const robe = cyl(0.24, 0.42, 0.72, 0x1f6b4a, 0, 0.78, 0.05, judge.g); robe.scale.z = 0.82;
+box(0.5, 0.07, 0.03, 0xd9a441, 0, 1.08, -0.2, judge.g); // gold trim
+for (const sx of [-1, 1]) {
+  const lens = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.012, 10, 28),
+    new THREE.MeshStandardMaterial({ color: 0xd9a441, metalness: 0.8, roughness: 0.25 }));
+  lens.position.set(sx * 0.085, 0.03, -0.2); judge.head.add(lens);
+}
+box(0.06, 0.015, 0.015, 0xd9a441, 0, 0.05, -0.2, judge.head); // glasses bridge
+for (let i = 0; i < 18; i++) { // tasbih beads in left hand
+  const a = i / 18 * Math.PI * 2;
+  ball(0.022, i % 3 ? 0x7a3b12 : 0xd9a441, Math.cos(a) * 0.09, -0.58 + Math.sin(a) * 0.11, -0.04, judge.armL);
+}
+// Moroccan arch behind judge + zellige pillars
+for (const sx of [-1, 1]) {
+  box(0.34, 3.1, 0.28, 0x175e63, sx * 1.35, 1.55, -2.65);
+  box(0.42, 0.22, 0.34, 0xd9a441, sx * 1.35, 3.05, -2.65);
+  for (let i = 0; i < 6; i++) box(0.36, 0.08, 0.3, i % 2 ? 0xe8dcc0 : 0x2a9d8f, sx * 1.35, 0.45 + i * 0.48, -2.64);
+}
+const arch = new THREE.Mesh(new THREE.TorusGeometry(1.35, 0.17, 12, 40, Math.PI), mat(0x175e63, 0.7));
+arch.position.set(0, 3.05, -2.65); scene.add(arch);
+const archTrim = new THREE.Mesh(new THREE.TorusGeometry(1.35, 0.05, 8, 40, Math.PI),
+  new THREE.MeshStandardMaterial({ color: 0xd9a441, metalness: 0.6, roughness: 0.35 }));
+archTrim.position.set(0, 3.05, -2.48); scene.add(archTrim);
+ball(0.11, 0xd9a441, 0, 4.55, -2.65); // finial
+// Hanging lanterns with glow cores
+for (const x of [-1.9, 1.9]) {
+  cyl(0.015, 0.015, 0.55, 0x222222, x, 3.85, -1.9);
+  const cage = cyl(0.13, 0.19, 0.38, 0xb57e1e, x, 3.35, -1.9, scene, 8);
+  cage.material = new THREE.MeshStandardMaterial({ color: 0xb57e1e, emissive: 0x8a5200, metalness: 0.7, roughness: 0.3, transparent: true, opacity: 0.92 });
+  const core = ball(0.075, 0xffd98a, x, 3.35, -1.9);
+  core.material = new THREE.MeshBasicMaterial({ color: 0xffe6a8 }); bulbs.push(core);
+}
 const gavel = new THREE.Group(); gavel.position.set(0, -0.52, 0); judge.armR.add(gavel);
 cyl(0.018, 0.018, 0.3, 0x7a4a22, 0, -0.12, 0, gavel);
 cyl(0.05, 0.05, 0.16, 0x9a6228, 0, -0.28, 0, gavel).rotation.z = Math.PI / 2;
@@ -183,15 +217,27 @@ let pollTimer = null, signalTimer = null, lastSignalId = 0;
 let lastChatId = 0, lastPhase = "", spokenVerdictRound = -1;
 
 function toast(msg) { $("toast").textContent = msg; setTimeout(() => $("toast").textContent = "", 3000); }
-function speak(text) {
-  // Masculine browser-voice fallback; recorded Mouhab lines can replace this.
+const MOUHAB_LINES = {
+  intro: "أَهْلاً بِكُمْ فِي الْقَهْوَة! أَنَا مُهَاب، الْفَهَامَاطُور. اللِّي يْكَذَّبْ يْخَلَّصْ الْأَتَاي!",
+  question: "سْمَعْ مَزْيَانْ، وَجَاوَبْ بِالصِّدْقْ… الْقَهْوَة كَامْلَة كَتْسْمَعْ!",
+  verdict: "الْحُكْمْ صْدَرْ! مَا كَايْنْ لَا هْرُوبْ لَا تَبْرِيرْ!",
+  objection: "اعْتِرَاضْ؟ وَاخَّا، نْقَلْبُو سِتَّة تِسْعَة!",
+  final: "سَالَتْ الْجَلْسَة! الشَّهَادَة وَاجْدَة، وَالْأَتَاي عَلَى الْخَاسِرْ!",
+};
+let voiceOn = true;
+function speak(text, lineKey) {
+  // Mouhab voice lines: masculine Darija TTS written with harakat so it
+  // sounds spoken, not literal translation-reading. Recorded Mouhab mp3
+  // lines are NOT bundled in this repo; drop files in and play them here.
+  if (!voiceOn) return;
+  if (lineKey && MOUHAB_LINES[lineKey]) text = MOUHAB_LINES[lineKey];
   try {
     const u = new SpeechSynthesisUtterance(text);
     const voices = speechSynthesis.getVoices();
     const v = voices.find(v => /ar/i.test(v.lang) && /male|hamed|naayf/i.test(v.name))
       || voices.find(v => /ar/i.test(v.lang));
     if (v) u.voice = v;
-    u.lang = "ar-MA"; u.pitch = 0.75; u.rate = 0.95;
+    u.lang = "ar-MA"; u.pitch = 0.72; u.rate = 0.92;
     speechSynthesis.cancel(); speechSynthesis.speak(u);
   } catch { /* voice is optional */ }
 }
@@ -215,8 +261,16 @@ function render() {
   if (!state) return;
   const me = state.players.find(p => p.seat === state.me.seat);
   const friend = state.players.find(p => p.seat !== state.me.seat);
-  $("scoreBox").textContent =
-    `${me?.name || "نتا"} ${state.scores[state.me.seat]} · ${friend?.name || "…"} ${friend ? state.scores[friend.seat] : 0}`;
+  // Bidi-safe score: LTR container, isolated names, Latin digits.
+  $("scoreBox").innerHTML = "";
+  const addScore = (name, val) => {
+    const b = document.createElement("bdi"); b.textContent = name;
+    const n = document.createElement("span"); n.dir = "ltr"; n.textContent = String(val);
+    $("scoreBox").append(b, " ", n);
+  };
+  addScore(me?.name || "نتا", state.scores[state.me.seat]);
+  $("scoreBox").append(" · ");
+  addScore(friend?.name || "…", friend ? state.scores[friend.seat] : 0);
   $("roomInfo").textContent = state.code
     ? `الغرفة ${state.code} — شارك الرابط مع صاحبك: ${location.origin}/?room=${state.code}`
     : "";
@@ -244,13 +298,23 @@ function render() {
       : `بطل القهوة: ${state.players.find(p => p.seat === state.winner)?.name}`;
     $("certificate").textContent =
       `☕ محكمة القهوة — Betweenatna Café\n${champ}\nالنتيجة: ${a?.name} ${state.scores[0]} · ${b?.name} ${state.scores[1]}\nبتوقيع الفهاماطور ⚖️`;
-    if (lastPhase !== "final") { gavelHit = 1; speak(`سالات الجلسة. ${champ}`); }
+    if (lastPhase !== "final") { gavelHit = 1; speak("", "final"); }
     lastPhase = state.phase;
     return;
   }
   $("final").hidden = true; $("game").hidden = false;
   $("roundLabel").textContent = `الجولة ${state.round + 1} / ${state.totalRounds}`;
   $("question").textContent = state.question;
+  if (lastPhase !== "playing" && state.phase === "playing") speak("", "question");
+  // Quick-answer chips
+  const chipsBox = $("chips"); chipsBox.innerHTML = "";
+  for (const chip of state.chips || []) {
+    const b = document.createElement("button"); b.type = "button"; b.textContent = chip;
+    b.disabled = state.phase !== "playing" || state.submitted.includes(state.me.seat);
+    b.onclick = () => { $("answer").value = chip; $("answer").focus(); };
+    chipsBox.appendChild(b);
+  }
+  $("skipBtn").hidden = !state.canSkip;
   const submitted = state.submitted.includes(state.me.seat);
   const friendSubmitted = friend ? state.submitted.includes(friend.seat) : false;
   if (state.phase === "playing") {
@@ -280,10 +344,15 @@ function render() {
     $("verdict").textContent = text;
     $("objectBtn").disabled = state.objectionsUsed.includes(state.me.seat);
     $("nextBtn").hidden = false;
-    $("nextBtn").textContent = state.round === state.totalRounds - 1 ? "شوف الشهادة 🏆" : "الجولة الجاية ←";
+    const iReady = (state.ready || []).includes(state.me.seat);
+    const otherReady = friend ? (state.ready || []).includes(friend.seat) || friend.isDemo : false;
+    $("nextBtn").disabled = iReady && !otherReady;
+    $("nextBtn").textContent = iReady && !otherReady
+      ? `واحد واجد — كنتسنّاو ${friendName()} يكون واجد 👀`
+      : state.round === state.totalRounds - 1 ? "شوف الشهادة 🏆" : "أنا واجد، الجولة الجاية ←";
     if (spokenVerdictRound !== state.round) {
       spokenVerdictRound = state.round; gavelHit = 1; setView("judge");
-      speak(`الحكم! ${v.names[0]} خدا ${v.scores[0]}، و${v.names[1]} خدا ${v.scores[1]}.`);
+      speak("", "verdict"); setTimeout(() => speak(`${v.names[0]} خدا ${v.scores[0]}، و${v.names[1]} خدا ${v.scores[1]}.`), 1800);
     }
   }
   lastPhase = state.phase;
@@ -305,7 +374,7 @@ async function enterRoom(data) {
   history.replaceState(null, "", `/?room=${data.code}`);
   lastChatId = 0; $("chatLog").innerHTML = "";
   startPolling();
-  toast(`دخلتي للغرفة ${data.code} ☕`);
+  toast(`دخلتي للغرفة ${data.code} ☕`); speak("", "intro");
 }
 $("soloBtn").onclick = async () => {
   try { enterRoom(await api("/api/rooms", { method: "POST", body: { name: $("playerName").value, solo: true } })); }
@@ -335,7 +404,7 @@ $("submitBtn").onclick = async () => {
   catch (e) { toast(e.message); $("submitBtn").disabled = false; }
 };
 $("objectBtn").onclick = async () => {
-  try { state = await api(`/api/rooms/${session.code}/object`, { method: "POST", body: {} }); gavelHit = 1; render(); }
+  try { speak("", "objection"); state = await api(`/api/rooms/${session.code}/object`, { method: "POST", body: {} }); gavelHit = 1; render(); }
   catch (e) { toast(e.message); }
 };
 $("nextBtn").onclick = async () => {
@@ -344,6 +413,10 @@ $("nextBtn").onclick = async () => {
     if (state.phase === "playing") $("answer").value = "";
     render();
   } catch (e) { toast(e.message); }
+};
+$("skipBtn").onclick = async () => {
+  try { state = await api(`/api/rooms/${session.code}/skip`, { method: "POST", body: {} }); $("answer").value = ""; render(); }
+  catch (e) { toast(e.message); }
 };
 $("againBtn").onclick = () => $("soloBtn").click();
 async function sendChat() {
