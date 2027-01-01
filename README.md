@@ -1,19 +1,26 @@
 # Betweenatna Café 3D ☕
 
-A funny Moroccan café game set in a narrow daytime alley (scene 3, style B
-improved: zellige tiles, colorful plastic chairs, laundry overhead, café cat
-asleep on a red plastic chair, swallows crossing, and a gossip woman who
-peeks from a far shuttered window away from the judge, hand to ear,
-«سمعت كلشي! 👀», then disappears): you and your friend sit side by side at a café
-table, **Fhamateur** — a detailed 2D illustrated character (red fez, purple
-sunglasses, tasbih in hand, seated on a blue plastic chair) and AI judge —
+A funny Moroccan café game on a fixed, fully-drawn 2D alley background
+(exact reference character: red fez with black tassel, purple sunglasses,
+gatee, earring, black jacket with purple rim light, grin, blue plastic
+chair, coffee + water; peeling walls, zellige, lantern, wooden door and
+shuttered windows, plants, laundry line, satellite dishes, cobblestones,
+colorful plastic chairs/tables, cat asleep on a red chair, distant arch,
+people, bicycle/motor, shop, sky/clouds and moving birds). Fhamateur is a
+sprite with moods (idle/laugh/angry/thinking/shocked/proud). The gossip
+woman peeks from the window near the laundry line to eavesdrop
+(«سمعت كلشي! 👀»); touch her and she gets angry with an insult bubble.
+Touch interactions: laundry (wind), cat, coffee, water, lantern, plants,
+chairs, door, dishes, shop/motor, walls (dust), birds and Fhamateur.
+The Q/A panel is a clear compact card that does not hide the background.
+You and your friend sit side by side, **Fhamateur** the AI judge
 sits opposite, asks Darija questions and
 confessions, roasts your answers and scores them. 5 rounds, one objection
 «قلّب 6-9» per player, table chat, voice call, and a café-champion
 certificate at the end (ties handled).
 
 This repo is the **real runnable version**: a zero-dependency Node server
-with SQLite storage. The 3D client is Three.js (CDN) in `src/main.js`.
+with SQLite storage. The client is dependency-free 2D canvas in `src/main.js` (no CDN).
 
 ## Start
 

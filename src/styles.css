@@ -40,3 +40,14 @@ label { display: grid; gap: 6px; margin-top: 10px; }
 .score bdi{unicode-bidi:isolate}
 #skipBtn{width:100%;margin-top:8px}
 @media (max-width:760px){.panel{max-height:42vh}}
+
+/* Clear Q/A card: readable, compact, background stays visible */
+.panel{width:min(430px,calc(100vw - 24px));max-height:68vh;background:rgba(255,248,232,.94);color:#2b1a0c;border:2px solid #d9a441;box-shadow:0 14px 44px rgba(0,0,0,.35);backdrop-filter:blur(6px)}
+.panel h2{font-size:22px}
+#question{background:#fff;border-inline-start:6px solid #c1272d;border-radius:14px;padding:14px 16px;box-shadow:0 4px 16px rgba(0,0,0,.12)}
+.round{display:inline-block;background:#2b1a0c;color:#ffd98a;border-radius:999px;padding:4px 12px}
+.chips button{background:#fff;border-color:#c9a86f;color:#2b1a0c;font-weight:700}
+#answer{background:#fff;border:2px solid #c9a86f}
+.chatlog div{background:rgba(43,26,12,.08)}
+.hint{opacity:.75}
+@media(max-width:760px){.panel{max-height:46vh}.topbar p{display:none}.lookbar{top:64px}}

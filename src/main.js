@@ -1,466 +1,268 @@
-// Betweenatna Café 3D — real client for the Node server in ../server.js.
-// Rooms/answers/chat/signals go through /api (polling). The AI judge runs
-// server-side (Gemini/Groq env key, else local fallback). Voice is WebRTC
-// with signalling through /api/rooms/:code/signal(s).
-import * as THREE from "three";
+// Betweenatna Café — fixed detailed 2D background (exact reference alley),
+// Fhamateur sprite with moods, ambient life + touch interactions.
+// Rooms/AI/voice logic below unchanged; TTS kept.
+const canvas=document.getElementById("scene"),ctx=canvas.getContext("2d");
+let W=0,H=0,DPR=1;function resize(){DPR=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=W*DPR;canvas.height=H*DPR;ctx.setTransform(DPR,0,0,DPR,0,0)}addEventListener("resize",resize);resize();
+// design space 1600x900, cover-fit
+let S=1,OX=0,OY=0;function fit(){S=Math.max(W/1600,H/900);OX=(W-1600*S)/2;OY=(H-900*S)/2}
+const X=x=>OX+x*S,Y=y=>OY+y*S,U=v=>v*S;
+function rr(x,y,w,h,r,fill,stroke){ctx.beginPath();ctx.roundRect(X(x),Y(y),U(w),U(h),U(r));if(fill){ctx.fillStyle=fill;ctx.fill()}if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=U(3);ctx.stroke()}}
+function ell(x,y,rx,ry,fill){ctx.beginPath();ctx.ellipse(X(x),Y(y),U(rx),U(ry),0,0,7);ctx.fillStyle=fill;ctx.fill()}
+function line(x1,y1,x2,y2,col,w=3){ctx.beginPath();ctx.moveTo(X(x1),Y(y1));ctx.lineTo(X(x2),Y(y2));ctx.strokeStyle=col;ctx.lineWidth=U(w);ctx.stroke()}
+function poly(pts,fill){ctx.beginPath();pts.forEach((p,i)=>i?ctx.lineTo(X(p[0]),Y(p[1])):ctx.moveTo(X(p[0]),Y(p[1])));ctx.closePath();ctx.fillStyle=fill;ctx.fill()}
+let mood="idle",moodUntil=0,bubble=null,gavelHit=0,wind=0;
+const fx={cat:0,catTaps:0,coffee:0,lantern:1,lanternSwing:0,plant:0,chair:0,door:0,motor:-1,people:0,dish:0,dust:[],water:0,shop:0,womanAngry:0,laundryKick:0,fham:0};
+function say(text,x=560,y=210,ms=2600){bubble={text,x,y,until:performance.now()+ms}}
+function setMood(m,ms=3500){mood=m;moodUntil=performance.now()+ms}
+function setView(){} // fixed background: no camera views
+document.getElementById("lookFriend").onclick=()=>say("صاحبك جنبك هنا 👀",760,300);
+document.getElementById("lookJudge").onclick=()=>{setMood("laugh");say("أنا الفهاماطور، سمعت كلشي 😏",560,190)};
+document.getElementById("lookTable").onclick=()=>say("أتاي وقهوة وماء… الجلسة كاملة ☕",650,560);
 
-/* ---------------- 3D café scene ---------------- */
-const canvas = document.getElementById("scene");
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x9fd4ef); // scene 3: daytime alley sky
-scene.fog = new THREE.Fog(0xbfe3f2, 14, 34);
-const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 60);
-camera.position.set(-0.55, 1.55, 1.55); // seated, first person
-
-scene.add(new THREE.HemisphereLight(0xcfeaff, 0x9a7a55, 1.15));
-const sun = new THREE.DirectionalLight(0xfff2cf, 2.4);
-sun.position.set(-4, 7, 3); scene.add(sun);
-const warm = new THREE.PointLight(0xffd9a0, 7, 10); warm.position.set(0, 2.6, 0.6); scene.add(warm);
-
-const mat = (c, r = 0.85) => new THREE.MeshStandardMaterial({ color: c, roughness: r });
-function box(w, h, d, c, x, y, z, parent = scene) {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(c));
-  m.position.set(x, y, z); parent.add(m); return m;
+function drawSky(t){
+ const g=ctx.createLinearGradient(0,Y(0),0,Y(360));g.addColorStop(0,"#7ec8f2");g.addColorStop(1,"#dff3ff");ctx.fillStyle=g;ctx.fillRect(X(1050),Y(0),U(550),U(360));
+ ctx.fillStyle="rgba(255,255,255,.92)";
+ for(let i=0;i<4;i++){const cx=1150+((t*12+i*180)%520),cy=70+i*38;ell(cx,cy,62,20,"rgba(255,255,255,.92)");ell(cx+38,cy-12,44,18,"rgba(255,255,255,.92)");ell(cx-42,cy-6,38,15,"rgba(255,255,255,.92)")}
 }
-function cyl(rt, rb, h, c, x, y, z, parent = scene, seg = 20) {
-  const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), mat(c, 0.6));
-  m.position.set(x, y, z); parent.add(m); return m;
+function zellige(x,y,w,h){const cols=["#175e63","#2a9d8f","#e8dcc0","#1d4e89","#d9a441"];for(let i=0;i<w/28;i++)for(let j=0;j<h/28;j++){rr(x+i*28,y+j*28,26,26,3,cols[(i+j*2)%5]);ell(x+i*28+13,y+j*28+13,5,5,"rgba(255,255,255,.55)")}}
+function peeling(x,y,w,h,base){rr(x,y,w,h,4,base);const cols=["rgba(180,120,70,.35)","rgba(255,240,210,.5)","rgba(140,90,50,.28)"];for(let i=0;i<26;i++){const px=x+((i*97)%w),py=y+((i*61)%h);ell(px,py,18+(i%4)*12,10+(i%3)*9,cols[i%3])}}
+function windowDraw(x,y,w,h,shutter="#6b3f22",open=0){
+ rr(x-8,y-10,w+16,h+20,6,"#f3ead6");rr(x,y,w,h,4,"#241812");
+ // iron grille
+ for(let i=1;i<5;i++)line(x+i*w/5,y+6,x+i*w/5,y+h-6,"#111",4);
+ for(let i=1;i<4;i++)line(x+5,y+i*h/4,x+w-5,y+i*h/4,"#111",3);
+ ell(x+w/2,y+h/2,w*.22,h*.22,"rgba(217,164,65,.25)");
+ const sw=w/2*(1-open*.82);
+ rr(x-sw,y,sw,h,4,shutter);rr(x+w,y,sw,h,4,shutter);
+ for(let i=0;i<6;i++){line(x-sw+8,y+18+i*h/6,x-8,y+18+i*h/6,"rgba(0,0,0,.35)",5);line(x+w+8,y+18+i*h/6,x+w+sw-8,y+18+i*h/6,"rgba(0,0,0,.35)",5)}
+ rr(x-14,y+h+8,w+28,14,5,"#e8dcc0");
 }
-function ball(r, c, x, y, z, parent = scene) {
-  const m = new THREE.Mesh(new THREE.SphereGeometry(r, 24, 18), mat(c, 0.65));
-  m.position.set(x, y, z); parent.add(m); return m;
+function plant(x,y,s=1,t=0){
+ const sway=Math.sin(t*1.6+x)*4+fx.plant*10;
+ poly([[x-34*s,y],[x+34*s,y],[x+24*s,y+58*s],[x-24*s,y+58*s]],"#a85424");rr(x-38*s,y-10*s,76*s,16*s,6,"#c46a32");
+ zellige(x-24*s,y+18*s,48*s,28*s);
+ for(let i=0;i<9;i++){const a=-2.6+i*.55;ell(x+Math.cos(a)*42*s+sway,y-38*s+Math.sin(a)*28*s,24*s,13*s,i%2?"#2e7d46":"#43a35c")}
+ for(let i=0;i<5;i++)ell(x-30*s+i*16*s+sway,y-62*s+(i%2)*14*s,7*s,7*s,"#e85d8a");
 }
-
-// Scene 3 — narrow Moroccan alley, daytime: cobbles, tall walls, windows,
-// shutters, doors, laundry overhead, plastic chairs, plants and the cat.
-const cobble = [0xb8a88f, 0xa89880, 0xc4b49a, 0x9c8c74];
-for (let i = -5; i < 6; i++) for (let j = -6; j < 5; j++)
-  box(0.96, 0.04, 0.96, cobble[Math.abs(i * 3 + j) % 4], i, -0.02, j - 1);
-// Alley walls (narrow: buildings close on both sides) + back building
-box(9, 6.4, 0.25, 0xe6d3ae, 0, 3.2, -4.35);                    // back building
-box(0.25, 6.4, 12, 0xdfc49c, -3.55, 3.2, -0.6);                // left building
-box(0.25, 6.4, 12, 0xe9d8b8, 3.55, 3.2, -0.6);                 // right building
-box(9, 0.55, 0.3, 0xc9a86f, 0, 0.28, -4.3);                    // worn base band
-for (let i = 0; i < 28; i++) for (let j = 0; j < 2; j++)        // zellige tiles
-  box(0.3, 0.3, 0.04, [0x175e63, 0x2a9d8f, 0xe8dcc0, 0x1d4e89][(i + j * 2) % 4], -4.2 + i * 0.31, 0.72 + j * 0.31, -4.2);
-for (const sx of [-1, 1]) box(0.3, 0.55, 12, 0xbf9c66, sx * 3.52, 0.28, -0.6);
-// Painted doors in the back wall + side doors
-for (const [x, c] of [[-3.1, 0x175e63], [3.05, 0x7a3b12]]) {
-  box(0.92, 2.15, 0.1, c, x, 1.08, -4.18);
-  box(0.98, 0.1, 0.13, 0xf3ead6, x, 2.2, -4.17);
-  ball(0.045, 0xd9a441, x + 0.32, 1.05, -4.1);
+function chair(x,y,s,col,rot=0){
+ ctx.save();ctx.translate(X(x),Y(y));ctx.rotate(rot);ctx.scale(S*s,S*s);
+ ctx.fillStyle=col;ctx.beginPath();ctx.roundRect(-52,-118,104,118,28);ctx.fill();
+ ctx.fillStyle="rgba(0,0,0,.18)";for(let i=0;i<3;i++){ctx.beginPath();ctx.roundRect(-38,-96+i*30,76,15,8);ctx.fill()}
+ ctx.fillStyle=col;ctx.beginPath();ctx.roundRect(-58,-8,116,24,10);ctx.fill();
+ ctx.fillRect(-50,12,14,86);ctx.fillRect(36,12,14,86);ctx.fillStyle="#caa06a";ctx.beginPath();ctx.roundRect(-46,-2,92,14,7);ctx.fill();
+ ctx.restore();
 }
-for (const [sx, z, c] of [[-1, -2.9, 0x2a6f8f], [1, -3.1, 0x8e3b2f], [-1, 1.9, 0x3f7a4a]]) {
-  box(0.1, 2.1, 0.95, c, sx * 3.4, 1.05, z);
-  box(0.13, 0.1, 1.02, 0xf3ead6, sx * 3.4, 2.15, z);
+function table(x,y,s=1){ell(x,y,105*s,24*s,"#d8d8d8");ell(x,y-5*s,105*s,24*s,"#f2f2f2");line(x-62*s,y+8*s,x-78*s,y+105*s,"#333",6*s);line(x+62*s,y+8*s,x+78*s,y+105*s,"#333",6*s);line(x,y+10*s,x,y+105*s,"#333",6*s)}
+function drawBackground(t){
+ fit();drawSky(t);
+ // distant alley / arch / shop
+ peeling(1080,180,520,560,"#e8c49a");peeling(0,0,1120,760,"#efd3a8");peeling(1320,60,280,700,"#e0aa7e");
+ poly([[1050,740],[1600,740],[1600,900],[760,900]],"#cbb493");
+ // cobblestones perspective
+ for(let r=0;r<9;r++)for(let i=0;i<12;i++){const x=760+i*76-r*18,y=742+r*20;ell(x,y,38-r*1.5,10+r,""+["#b8a88f","#a89880","#cdbc9f","#9c8c74"][(i+r)%4])}
+ for(let i=0;i<40;i++)ell((i*173)%760,790+(i*37)%100,42,13,["#b8a88f","#cdbc9f","#a89880"][i%3]);
+ // far arch + people + bike/motor + shop
+ rr(1260,430,150,250,70,"#8a5a33");rr(1282,455,106,225,52,"#4a2f1c");
+ const px=1305+Math.sin(t*.25)*28;ell(px,590,13,16,"#333");rr(px-11,604,22,58,9,"#333");ell(px+42,596,11,14,"#555");rr(px+33,608,18,50,8,"#555");
+ rr(1435,470,150,190,8,"#7a4a22");rr(1450,490,120,92,5,"#ffe2a8");
+ for(let i=0;i<12;i++)rr(1458+(i%4)*28,500+Math.floor(i/4)*26,20,18,3,["#c23b2e","#2e6fb7","#d9a441","#2e9e6b"][i%4]);
+ if(fx.shop>0||Math.floor(t/9)%2===0)rr(1450,590,120,62,5,"rgba(255,220,140,.85)");
+ // bicycle
+ ctx.strokeStyle="#222";ctx.lineWidth=U(5);[1395,1455].forEach(cx=>{ctx.beginPath();ctx.arc(X(cx),Y(700),U(26),0,7);ctx.stroke()});line(1395,700,1425,650,"#222",5);line(1425,650,1455,700,"#222",5);line(1425,650,1448,642,"#222",5);
+ if(fx.motor>=0){const mx=1600-fx.motor*520;ell(mx,705,34,22,"#222");ell(mx-48,722,24,24,"#111");ell(mx+48,722,24,24,"#111");rr(mx-18,650,58,42,16,"#8e2f2f");ell(mx+8,632,20,22,"#c98a5e")}
+ // right buildings details
+ windowDraw(1360,150,92,150,"#6b3f22",.7);windowDraw(1500,300,78,128,"#5a3418",.5);
+ rr(1330,330,150,18,6,"#333");for(let i=0;i<7;i++)line(1342+i*20,348,1342+i*20,398,"#222",4); // balcony
+ plant(1405,405,.75,t);plant(1535,430,.65,t);
+ // satellite dishes
+ for(const [dx,dy] of [[1245,205],[1335,180]]){ctx.save();ctx.translate(X(dx),Y(dy));ctx.rotate(-.5+fx.dish*.8);ctx.fillStyle="#d9dee3";ctx.beginPath();ctx.ellipse(0,0,U(48),U(20),0,0,7);ctx.fill();ctx.restore();line(dx,dy,dx+34,dy-28,"#666",4);ell(dx+36,dy-30,6,6,"#333")}
+ // main left wall, zellige band, door, windows
+ zellige(0,430,300,190);zellige(760,470,250,150);
+ windowDraw(120,150,150,250,"#6b3f22",.25);
+ // wooden door (opens on touch)
+ const doorOpen=fx.door;rr(520,150,250,560,8,"#5a3418");rr(545,175,200-doorOpen*90,510,6,"#7a4a22");
+ for(let i=0;i<5;i++)line(575+i*38,185,575+i*38,675,"rgba(0,0,0,.3)",5);
+ ell(715-doorOpen*80,445,13,13,"#d9a441");if(doorOpen>.1)poly([[745,175],[790,210],[790,680],[745,685]],"rgba(20,10,5,.75)");
+ rr(500,120,290,42,8,"#8a5a33"); // awning
+ for(let i=0;i<8;i++)poly([[505+i*36,162],[523+i*36,190],[541+i*36,162]],"#a86f3d");
+ // lantern (swings, toggles)
+ const lx=430+Math.sin(t*1.4)*8+fx.lanternSwing*24,ly=210;
+ line(360,70,lx,ly-72,"#222",5);ctx.save();ctx.translate(X(lx),Y(ly));ctx.rotate(Math.sin(t*1.4)*.08+fx.lanternSwing*.3);
+ ctx.fillStyle=fx.lantern?"#d9a441":"#8a6428";ctx.beginPath();ctx.ellipse(0,0,U(42),U(66),0,0,7);ctx.fill();
+ ctx.fillStyle=fx.lantern?"rgba(255,230,150,.95)":"rgba(80,60,30,.8)";ctx.beginPath();ctx.ellipse(0,4*S,U(27),U(48),0,0,7);ctx.fill();
+ ctx.strokeStyle="#6b4a12";ctx.lineWidth=U(3);for(let i=-2;i<3;i++){ctx.beginPath();ctx.ellipse(i*11*S,0,U(12),U(58),0,0,7);ctx.stroke()}ctx.restore();
+ if(fx.lantern)ell(lx,ly,86,86,"rgba(255,210,110,.16)");
+ // vines / bougainvillea
+ for(let i=0;i<42;i++){const x=330+(i*47)%760,y=35+(i*31)%170;ell(x,y,17,11,i%3?"#2e7d46":"#e85d8a")}
+ plant(855,610,1.15,t);plant(1010,650,.9,t);plant(300,650,.8,t);
+ // alley tables/chairs right + left foreground
+ table(1120,640,.85);chair(1035,665,.9,"#19a7c9");chair(1210,660,.9,"#f2a81d");chair(1165,690,.85,"#e85d3d");
+ table(1455,690,1);chair(1365,720,1.05,"#19a7c9");chair(1555,725,1.1,"#f2a81d");
+ table(105,610,.95);chair(28,640,1,"#e85d3d");chair(190,625,.95,"#f2c21d");
+ if(fx.chair>0)chair(1210+Math.sin(t*30)*4,660,.9,"#f2a81d",Math.sin(t*30)*.04);
+ // cat asleep on red chair (left, as reference)
+ chair(205,735,1.25,"#e83d3d");
+ const catY=665+(fx.cat>0?-14:Math.sin(t*2.2)*2);
+ ell(205,catY,72,34,"#e8913a");ell(150,catY-18,36,30,"#f0a04b");
+ poly([[126,catY-42],[140,catY-68],[152,catY-40]],"#e8913a");poly([[158,catY-44],[176,catY-66],[182,catY-38]],"#e8913a");
+ for(let i=0;i<4;i++)line(190+i*24,catY-28,200+i*24,catY+18,"#b85f1c",6);
+ ctx.strokeStyle="#e8913a";ctx.lineWidth=U(13);ctx.beginPath();ctx.arc(X(262),Y(catY+8),U(38),.4,2.5+Math.sin(t*1.8)*.25);ctx.stroke();
+ if(fx.cat>0){ell(140,catY-22,6,8,"#111");ell(162,catY-22,6,8,"#111");say("مياو… خليني نعس 😾",205,560,1800)}
+ else{line(130,catY-20,148,catY-18,"#7a3b12",4);line(156,catY-20,174,catY-18,"#7a3b12",4)}
+ // laundry line + clothes (wind + touch) ; gossip window near it (right of line)
+ const ly2=250+Math.sin(t*1.2)*3;
+ line(1040,ly2-30,1510,ly2-58,"#444",4);
+ const clothes=[[1110,78,92,"#f3ead6"],[1205,72,86,"#3d7bd9"],[1295,76,90,"#e83d3d"],[1385,92,104,"#d96c8a"]];
+ clothes.forEach(([cx,w,h,col],i)=>{const sway=Math.sin(t*2+i*1.4)*(7+wind*16)+fx.laundryKick*18;
+  ctx.save();ctx.translate(X(cx),Y(ly2-38-i*7));ctx.rotate(sway*.012);
+  ctx.fillStyle=col;ctx.beginPath();ctx.roundRect(U(-w/2),0,U(w),U(h),U(8));ctx.fill();
+  ctx.fillStyle="rgba(255,255,255,.35)";ctx.fillRect(U(-w/2),U(h-14),U(w),U(8));
+  ctx.fillStyle="#8a5a33";ctx.fillRect(U(-w/2+8),U(-10),U(8),U(16));ctx.fillRect(U(w/2-16),U(-10),U(8),U(16));ctx.restore()});
+ // patterned rug hanging
+ ctx.save();ctx.translate(X(1465),Y(300));ctx.rotate(Math.sin(t*1.7)*.05);ctx.fillStyle="#b8546e";ctx.beginPath();ctx.roundRect(U(-42),0,U(84),U(120),U(6));ctx.fill();ctx.fillStyle="#f5d76e";for(let i=0;i<4;i++)ctx.fillRect(U(-34),U(14+i*26),U(68),U(7));ctx.restore();
+ drawGossip(t);
+ drawBirds(t);
+ // dust puffs
+ fx.dust=fx.dust.filter(d=>performance.now()-d.at<900);
+ fx.dust.forEach(d=>{const k=(performance.now()-d.at)/900;ell(d.x,d.y-k*36,16+k*30,10+k*18,`rgba(210,180,140,${.5*(1-k)})`)});
 }
-// Windows with shutters (back wall + side walls); one is the gossip window
-function windowUnit(x, y, z, ry = 0, shutterColor = 0x2a7a8f) {
-  const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = ry; scene.add(g);
-  box(0.92, 1.22, 0.08, 0x2b2118, 0, 0, 0, g);                 // dark opening
-  box(1.04, 0.09, 0.14, 0xf3ead6, 0, 0.66, 0.03, g);           // lintel
-  box(1.08, 0.09, 0.22, 0xe8dcc0, 0, -0.66, 0.06, g);          // sill
-  box(0.07, 1.3, 0.1, 0xf3ead6, -0.5, 0, 0.02, g);
-  box(0.07, 1.3, 0.1, 0xf3ead6, 0.5, 0, 0.02, g);
-  const shutters = [];
-  for (const sx of [-1, 1]) {
-    const hinge = new THREE.Group(); hinge.position.set(sx * 0.46, 0, 0.07); g.add(hinge);
-    const panel = box(0.44, 1.18, 0.045, shutterColor, -sx * 0.22, 0, 0, hinge);
-    for (let i = 0; i < 5; i++) box(0.38, 0.045, 0.02, 0x1d4e5c, -sx * 0.22, -0.42 + i * 0.21, 0.035, hinge);
-    hinge.rotation.y = sx * 2.45;                               // parked open flat
-    shutters.push({ hinge, sx });
-  }
-  return { g, shutters };
+let gossipState={peek:0};
+function drawGossip(t){
+ // window near laundry line, clearly visible
+ const wx=955,wy=118,ww=118,wh=168,c=t%19;
+ let peek=0;if(c>11&&c<18)peek=Math.min(1,(c-11)/1.1,(18-c)/1.1);
+ if(fx.womanAngry>0)peek=1;
+ gossipState.peek=peek;
+ windowDraw(wx,wy,ww,wh,"#6b3f22",peek);
+ if(peek<=.02)return;
+ const hx=wx+ww/2,hy=wy+78-(1-peek)*70;
+ rr(hx-42,hy+38,84,92,26,"#7a3b6e");ell(hx,hy,44,50,"#d9a06b");
+ ell(hx,hy-28,50,34,"#c23b6e");ell(hx,hy+34,46,28,"#e88ca0"); // headscarf
+ const angry=fx.womanAngry>0;
+ ell(hx-17,hy-2,7,angry?5:9,"#111");ell(hx+17,hy-2,7,angry?5:9,"#111");
+ line(hx-28,hy-20,hx-6,hy-(angry?8:26),"#3a2412",6);line(hx+28,hy-20,hx+6,hy-(angry?8:26),"#3a2412",6);
+ if(angry){ell(hx,hy+28,15,11,"#8e2f45");line(hx+38,hy+52,hx+72,hy+6,"#d9a06b",15)}
+ else{ell(hx,hy+26,11,7,"#8e2f45"); // hand to ear
+  ctx.strokeStyle="#d9a06b";ctx.lineWidth=U(15);ctx.beginPath();ctx.arc(X(hx+48),Y(hy+18),U(26),2.6,5.4);ctx.stroke();ell(hx+52,hy-4,15,18,"#d9a06b")}
+ if(c>15.2&&c<16.9&&!angry)say("سمعت كلشي! 👀",wx+60,wy-42,1200);
 }
-windowUnit(-3.4, 3.3, -1.6, Math.PI / 2, 0x8e3b2f);
-windowUnit(3.4, 3.45, -0.7, -Math.PI / 2, 0x2a7a8f);
-windowUnit(-3.4, 2.5, 2.6, Math.PI / 2, 0xd9a441);
-windowUnit(3.4, 2.6, 2.4, -Math.PI / 2, 0x175e63);
-// THE gossip window: far-right back-wall window, well away from Fhamateur (centre)
-const gossipWin = windowUnit(2.8, 3.6, -4.2, 0, 0x2a7a8f);
-gossipWin.shutters.forEach(({ hinge }) => hinge.rotation.y = 0);
-// Small balcony rail + flower pots under side windows
-for (const [x, z] of [[-3.25, -1.6], [3.25, -0.7]]) {
-  for (let i = 0; i < 5; i++) cyl(0.018, 0.018, 0.42, 0x333333, x, 2.55, z - 0.4 + i * 0.2);
-  cyl(0.02, 0.02, 0.9, 0x333333, x, 2.77, z).rotation.x = Math.PI / 2;
+const birds=Array.from({length:6},(_,i)=>({off:i*.55,dy:(i%3)*26-20}));
+function drawBirds(t){
+ const cyc=t%16;birds.forEach((b,i)=>{const lt=cyc-b.off;if(lt<0||lt>5)return;const k=lt/5,dir=Math.floor(t/16)%2?-1:1;
+  const x=dir>0?-80+k*1760:1680-k*1760,y=105+b.dy+Math.sin(k*Math.PI)*-38+Math.sin(lt*3+i)*8,flap=Math.sin(t*16+i)*22;
+  ell(x,y,26,11,"#24304a");ell(x+dir*24,y-3,13,11,"#8e3b2f");ell(x+dir*8,y+5,17,7,"#f3ead6");
+  poly([[x,y-4],[x-dir*18,y-30-flap],[x-dir*42,y-8]],"#2c3a5c");
+  poly([[x,y+2],[x-dir*14,y+24+flap*.6],[x-dir*38,y+6]],"#34466e");
+  poly([[x-dir*24,y],[x-dir*58,y-12],[x-dir*52,y+2],[x-dir*58,y+14]],"#24304a")});
+ // perched birds on laundry line
+ if(cyc>7&&cyc<11)for(let i=0;i<3;i++){const x=1120+i*90,y=202-i*5;ell(x,y,17,12,"#34466e");ell(x+15,y-9,9,9,"#24304a");poly([[x+22,y-9],[x+34,y-5],[x+22,y-2]],"#d9a441")}
 }
-const swayers = []; // laundry + plants sway in the alley breeze
-function plant(x, z, s = 1) {
-  const g = new THREE.Group(); g.position.set(x, 0, z); scene.add(g);
-  cyl(0.19 * s, 0.14 * s, 0.34 * s, 0xb5541c, 0, 0.17 * s, 0, g);
-  const leaves = new THREE.Group(); leaves.position.y = 0.34 * s; g.add(leaves);
-  for (let i = 0; i < 6; i++) {
-    const a = i / 6 * Math.PI * 2;
-    const leaf = ball(0.17 * s, i % 2 ? 0x3f7a4a : 0x2e6b3e, Math.cos(a) * 0.16 * s, 0.24 * s, Math.sin(a) * 0.16 * s, leaves);
-    leaf.scale.set(0.7, 1.25, 0.7); leaf.rotation.z = Math.cos(a) * 0.5;
-  }
-  swayers.push({ g: leaves, p: Math.random() * 6, a: 0.05 });
-  return g;
+function drawFhamateur(t){
+ const now=performance.now();if(moodUntil&&now>moodUntil)mood="idle";
+ const bounce=Math.sin(Math.min(1,gavelHit)*Math.PI)*16, bob=Math.sin(t*1.6)*4-bounce;
+ const cx=520,cy=520+bob;
+ chair(cx,760,2.05,"#1d7fe0"); // blue plastic chair
+ // legs + shoes
+ rr(cx-118,690+bob,86,150,30,"#191922");rr(cx+34,690+bob,86,150,30,"#191922");
+ rr(cx-92,700+bob,13,128,6,"#f5d76e");rr(cx+92,700+bob,13,128,6,"#f5d76e");
+ ell(cx-82,852+bob,54,20,"#f3ead6");ell(cx+82,852+bob,54,20,"#f3ead6");
+ // torso black jacket purple rim
+ rr(cx-142,cy-62,284,250,58,"#20202b");rr(cx-122,cy-42,244,214,44,"#2a2a38");
+ line(cx-142,cy-30,cx-118,cy+160,"#a855f7",9);line(cx+142,cy-30,cx+118,cy+160,"#ec4899",7);
+ rr(cx-6,cy-52,12,228,6,"#d9a441");rr(cx-112,cy+6,224,16,8,"#7b2d8b");rr(cx-112,cy+34,224,9,5,"#f5d76e");
+ // arms: right raised pinch (reference), left on table / tasbih
+ ctx.strokeStyle="#20202b";ctx.lineWidth=U(58);ctx.lineCap="round";
+ ctx.beginPath();ctx.moveTo(X(cx+118),Y(cy-6));ctx.quadraticCurveTo(X(cx+178),Y(cy+72),X(cx+104),Y(cy+92));ctx.stroke();
+ ctx.beginPath();ctx.moveTo(X(cx-118),Y(cy-6));ctx.quadraticCurveTo(X(cx-178),Y(cy+92),X(cx-92),Y(cy+168));ctx.stroke();
+ ctx.strokeStyle="#a855f7";ctx.lineWidth=U(8);ctx.beginPath();ctx.moveTo(X(cx-132),Y(cy+2));ctx.quadraticCurveTo(X(cx-178),Y(cy+92),X(cx-104),Y(cy+160));ctx.stroke();
+ ell(cx+96,cy+86,34,32,"#d9a06b"); // raised hand
+ line(cx+82,cy+62,cx+104,cy+44,"#d9a06b",13);line(cx+112,cy+66,cx+104,cy+44,"#d9a06b",13); // pinch fingers
+ ell(cx-88,cy+176,36,30,"#d9a06b");
+ for(let i=0;i<20;i++){const a=i/20*Math.PI*2;ell(cx-88+Math.cos(a)*40,cy+228+Math.sin(a)*52,9,9,i%4?"#7a3b12":"#d9a441")} // tasbih
+ // neck/head/earring
+ rr(cx-28,cy-112,56,58,16,"#b97a4e");ell(cx-104,cy-176,24,36,"#d9a06b");ell(cx+104,cy-176,24,36,"#d9a06b");
+ ctx.strokeStyle="#d9d9d9";ctx.lineWidth=U(5);ctx.beginPath();ctx.arc(X(cx-108),Y(cy-138),U(11),0,7);ctx.stroke();
+ ell(cx,cy-188,104,118,"#e0aa72");
+ // goatee + moustache
+ ctx.fillStyle="#2c1e12";ctx.beginPath();ctx.ellipse(X(cx),Y(cy-96),U(58),U(48),0,0,Math.PI);ctx.fill();
+ poly([[cx-30,cy-78],[cx+30,cy-78],[cx,cy-28]],"#2c1e12");ell(cx,cy-122,54,17,"#2c1e12");
+ // mouth by mood
+ if(mood==="laugh"||mood==="proud"){rr(cx-44,cy-118,88,36,17,"#fffdf5","#8e2f45");line(cx,cy-116,cx,cy-84,"#bbb",3)}
+ else if(mood==="angry"){rr(cx-36,cy-104,72,16,8,"#fffdf5","#8e2f45")}
+ else if(mood==="shocked")ell(cx,cy-102,20,26,"#8e2f45");
+ else if(mood==="thinking")line(cx-28,cy-102,cx+30,cy-108,"#8e2f45",7);
+ else{rr(cx-40,cy-116,80,28,14,"#fffdf5","#8e2f45");line(cx,cy-114,cx,cy-90,"#bbb",3)}
+ ell(cx,cy-142,16,23,"#c98a5e");ell(cx-66,cy-128,22,13,"rgba(220,120,90,.45)");ell(cx+66,cy-128,22,13,"rgba(220,120,90,.45)");
+ // purple sunglasses
+ const tilt=mood==="thinking"?.06:mood==="angry"?-.04:0;
+ ctx.save();ctx.translate(X(cx),Y(cy-196));ctx.rotate(tilt);ctx.scale(S,S);
+ const lens=(x)=>{const g=ctx.createLinearGradient(x,-30,x+96,30);g.addColorStop(0,"#c084fc");g.addColorStop(.5,"#7b2d8b");g.addColorStop(1,"#ec4899");ctx.fillStyle=g;ctx.beginPath();ctx.roundRect(x,-30,96,56,22);ctx.fill();ctx.strokeStyle="#2c0f4a";ctx.lineWidth=7;ctx.stroke();
+  ctx.strokeStyle="rgba(255,255,255,.9)";ctx.lineWidth=8;ctx.beginPath();ctx.moveTo(x+22,18);ctx.lineTo(x+52,-18);ctx.stroke()};
+ lens(-108);lens(12);ctx.strokeStyle="#2c0f4a";ctx.lineWidth=10;ctx.beginPath();ctx.moveTo(-12,-8);ctx.lineTo(12,-8);ctx.stroke();ctx.restore();
+ // brows by mood
+ const browY=mood==="shocked"?-252:mood==="angry"?-232:-242;
+ line(cx-92,cy+browY+14,cx-24,cy+browY+(mood==="angry"?18:-4),"#2c1e12",11);
+ line(cx+92,cy+browY+14,cx+24,cy+browY+(mood==="angry"?18:-4),"#2c1e12",11);
+ // red fez + black tassel
+ poly([[cx-82,cy-252],[cx-62,cy-382],[cx+62,cy-382],[cx+82,cy-252]],"#c1272d");
+ ell(cx,cy-382,62,16,"#e03434");rr(cx-82,cy-270,164,20,9,"#8e1b20");
+ ctx.strokeStyle="#111";ctx.lineWidth=U(8);ctx.beginPath();ctx.moveTo(X(cx-62),Y(cy-378));ctx.quadraticCurveTo(X(cx-112),Y(cy-330),X(cx-102),Y(cy-272));ctx.stroke();
+ ell(cx-102,cy-258,13,22,"#111");
+ // table in front + coffee + water (reference)
+ table(700,742,1.55);
+ ell(650,716,44,13,"#fff");rr(622,682,56,38,8,"#fff");ell(650,684,27,9,"#8a4a22"); // coffee
+ for(let i=0;i<3;i++){const k=((t*.4+i*.33)%1);ell(638+i*12+Math.sin(t*3+i)*5,668-k*44,7+k*8,10+k*10,`rgba(255,255,255,${.55*(1-k)})`)}
+ const rip=fx.water>0?Math.sin(t*18)*4:0;
+ rr(742,664,52,76,7,"rgba(190,225,245,.55)");ell(768,682+rip*.2,24,7,"rgba(120,190,235,.8)");
+ line(742,700+rip,794,700-rip,"rgba(255,255,255,.8)",3);
+ if(fx.coffee>0)say("قهوة سخونة… والحكم أسخن ☕",700,610,1800);
 }
-plant(-3.05, -3.7); plant(3.05, -3.75, 1.2); plant(-3.1, 0.4, 0.9); plant(3.12, 0.9, 0.85);
-// Laundry lines across the alley overhead
-function laundry(y, z, items) {
-  cyl(0.012, 0.012, 7, 0x555555, 0, y, z).rotation.z = Math.PI / 2;
-  items.forEach(([x, w, h, c], i) => {
-    const pivot = new THREE.Group(); pivot.position.set(x, y, z); scene.add(pivot);
-    const cloth = box(w, h, 0.025, c, 0, -h / 2, 0, pivot);
-    cloth.material = new THREE.MeshStandardMaterial({ color: c, roughness: 0.95, side: THREE.DoubleSide });
-    box(w * 0.9, 0.06, 0.03, 0xffffff, 0, -h + 0.05, 0, pivot).material =
-      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, side: THREE.DoubleSide });
-    swayers.push({ g: pivot, p: i * 1.3 + z, a: 0.09 });
-  });
+function drawBubble(){
+ if(!bubble||performance.now()>bubble.until)return;
+ ctx.font=`bold ${U(30)}px system-ui,Tahoma,sans-serif`;const w=ctx.measureText(bubble.text).width/S+44;
+ rr(bubble.x-w/2,bubble.y-38,w,62,28,"#fffdf5","#7a3b6e");
+ poly([[bubble.x-14,bubble.y+22],[bubble.x+18,bubble.y+22],[bubble.x,bubble.y+52]],"#fffdf5");
+ ctx.fillStyle="#33200a";ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillText(bubble.text,X(bubble.x),Y(bubble.y-6));
 }
-laundry(4.55, -2.7, [[-2.4, 0.85, 1.05, 0xf3ead6], [-1.35, 0.7, 0.9, 0x7fb4d9], [-0.4, 0.95, 1.15, 0xe88ca0], [0.75, 0.65, 0.85, 0xf5d76e], [1.8, 0.9, 1.0, 0x9fd4a8], [2.75, 0.6, 0.8, 0xf3ead6]]);
-laundry(4.95, 0.9, [[-2.7, 0.7, 0.9, 0xd96c4f], [-1.7, 0.95, 1.1, 0xf3ead6], [-0.55, 0.65, 0.8, 0x5b8fd9], [0.55, 0.85, 1.0, 0xf0b8c8], [1.75, 0.7, 0.9, 0x8fd0c2], [2.7, 0.8, 0.95, 0xf5d76e]]);
-// Plastic café chairs + small tables along the alley
-function plasticChair(x, z, ry, c) {
-  const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry; scene.add(g);
-  box(0.46, 0.05, 0.44, c, 0, 0.46, 0, g);
-  const back = box(0.46, 0.52, 0.045, c, 0, 0.78, 0.23, g); back.rotation.x = 0.1;
-  box(0.38, 0.07, 0.03, 0xffffff, 0, 0.92, 0.26, g).rotation.x = 0.1;
-  for (const [lx, lz] of [[-0.19, -0.18], [0.19, -0.18], [-0.19, 0.18], [0.19, 0.18]])
-    cyl(0.028, 0.034, 0.46, c, lx, 0.23, lz, g);
-  return g;
-}
-plasticChair(-2.55, -1.35, 0.7, 0x2e6fb7); plasticChair(-2.0, -0.75, -2.2, 0xd94f3d);
-plasticChair(2.5, -1.75, -0.6, 0xd94f3d); plasticChair(2.95, -0.95, 2.6, 0x2e9e6b);
-plasticChair(-2.75, 1.35, 2.4, 0xf0f0f0); plasticChair(2.8, 1.5, -2.5, 0x2e6fb7);
-for (const [x, z] of [[-2.35, -1.05], [2.62, -1.35]]) {
-  cyl(0.42, 0.42, 0.05, 0xf3ead6, x, 0.68, z);
-  cyl(0.04, 0.06, 0.68, 0x777777, x, 0.34, z);
-  cyl(0.05, 0.04, 0.12, 0xb5541c, x + 0.15, 0.77, z + 0.1); // forgotten tea glass
-}
-// Café cat asleep on the red plastic chair
-const cat = new THREE.Group(); cat.position.set(2.5, 0.5, -1.75); cat.rotation.y = -0.6; scene.add(cat);
-ball(0.16, 0xe8913a, 0, 0.05, 0, cat).scale.set(1.25, 0.75, 0.9);
-ball(0.11, 0xf0a04b, 0.2, 0.13, 0, cat);
-for (const sd of [-1, 1]) { const ear = cyl(0.001, 0.045, 0.1, 0xe8913a, 0.2, 0.26, sd * 0.06, cat, 4); ear.rotation.x = sd * 0.25; }
-const catTail = cyl(0.025, 0.035, 0.34, 0xe8913a, -0.24, 0.1, 0.12, cat); catTail.rotation.z = 1.15;
-
-/* --- Ambient life 1: swallows crossing the alley (~every 16s) --- */
-const birds = [];
-function swallow(off) {
-  const g = new THREE.Group(); scene.add(g);
-  const body = ball(0.09, 0x24304a, 0, 0, 0, g); body.scale.set(1.9, 0.75, 0.8);
-  ball(0.055, 0xf3ead6, 0.1, -0.035, 0, g).scale.set(1.3, 0.7, 0.9); // pale belly
-  ball(0.06, 0x8e3b2f, 0.17, 0.01, 0, g);                              // rusty throat
-  const wings = [];
-  for (const sd of [-1, 1]) {
-    const pivot = new THREE.Group(); pivot.position.set(0, 0.04, sd * 0.05); g.add(pivot);
-    const wing = box(0.34, 0.015, 0.42, 0x2c3a5c, -0.06, 0, sd * 0.24, pivot);
-    wing.rotation.y = sd * 0.45;                                        // swept-back wing
-    wings.push({ pivot, sd });
-    const fork = box(0.26, 0.012, 0.045, 0x24304a, -0.28, 0, sd * 0.07, g);
-    fork.rotation.y = -sd * 0.38;                                       // forked tail
-  }
-  g.visible = false;
-  birds.push({ g, wings, off });
-}
-for (let i = 0; i < 5; i++) swallow(i);
-const BIRD_PERIOD = 16, BIRD_FLIGHT = 4.6;
-function updateBirds(t) {
-  const cyc = t % BIRD_PERIOD;
-  birds.forEach((b, i) => {
-    const lt = cyc - i * 0.38;                       // staggered flock
-    if (lt < 0 || lt > BIRD_FLIGHT) { b.g.visible = false; return; }
-    b.g.visible = true;
-    const k = lt / BIRD_FLIGHT;
-    const dir = Math.floor(t / BIRD_PERIOD) % 2 ? -1 : 1; // alternate direction
-    b.g.position.set(dir * (-6.5 + k * 13), 4.35 + Math.sin(k * Math.PI) * 0.55 + (i % 3) * 0.22,
-      -2.9 + (i - 2) * 0.42 + Math.sin(lt * 2 + i) * 0.12);
-    b.g.rotation.y = dir > 0 ? 0 : Math.PI;
-    b.g.rotation.z = Math.sin(lt * 3 + i) * 0.18;
-    const flap = Math.sin(t * 17 + i * 1.7) * 0.85;
-    b.wings.forEach(({ pivot, sd }) => pivot.rotation.x = sd * flap);
-  });
-}
-
-/* --- Ambient life 2: gossip woman peeking from the shuttered window (~19s) --- */
-const gossip = new THREE.Group();
-gossip.position.set(2.8, 3.18, -4.45); gossip.scale.setScalar(1.35); scene.add(gossip); // hidden behind wall
-cyl(0.2, 0.3, 0.55, 0x7a3b6e, 0, 0.05, 0, gossip);           // djellaba torso
-const gossipHead = new THREE.Group(); gossipHead.position.set(0, 0.52, 0); gossip.add(gossipHead);
-ball(0.19, 0xd9a06b, 0, 0, 0, gossipHead);
-const scarf = ball(0.215, 0xc23b6e, 0, 0.07, 0.04, gossipHead); scarf.scale.set(1, 0.85, 1);
-ball(0.2, 0xe88ca0, 0, -0.1, 0.09, gossipHead).scale.set(0.95, 0.8, 0.7); // scarf drape
-for (const sx of [-1, 1]) {
-  ball(0.03, 0x1a120b, sx * 0.07, 0.03, 0.175, gossipHead);  // wide curious eyes
-  ball(0.045, 0xffffff, sx * 0.07, 0.045, 0.165, gossipHead).scale.set(1, 1, 0.45);
-  const brow = box(0.09, 0.018, 0.02, 0x3a2412, sx * 0.075, 0.11, 0.18, gossipHead);
-  brow.rotation.z = -sx * 0.35;                                // raised brows
-}
-ball(0.032, 0xd9a06b, 0, -0.03, 0.19, gossipHead);
-const gossipMouth = ball(0.035, 0x8e2f45, 0, -0.11, 0.17, gossipHead);
-gossipMouth.scale.set(1.25, 0.55, 0.5);
-const gossipArm = new THREE.Group(); gossipArm.position.set(0.24, 0.28, 0.05); gossip.add(gossipArm);
-cyl(0.055, 0.048, 0.42, 0x7a3b6e, 0, -0.2, 0, gossipArm);
-ball(0.06, 0xd9a06b, 0, -0.44, 0, gossipArm);
-const gossipArmL = new THREE.Group(); gossipArmL.position.set(-0.24, 0.28, 0.05); gossip.add(gossipArmL);
-cyl(0.055, 0.048, 0.42, 0x7a3b6e, 0, -0.2, 0, gossipArmL);
-ball(0.06, 0xd9a06b, 0, -0.44, 0, gossipArmL);
-// Speech bubble sprite: «سمعت كلشي! 👀»
-function textSprite(text) {
-  const cv = document.createElement("canvas"); cv.width = 512; cv.height = 192;
-  const ctx = cv.getContext("2d");
-  ctx.fillStyle = "#fffdf5"; ctx.strokeStyle = "#7a3b6e"; ctx.lineWidth = 8;
-  ctx.beginPath(); ctx.roundRect(14, 14, 484, 128, 42); ctx.fill(); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(150, 138); ctx.lineTo(190, 182); ctx.lineTo(225, 138);
-  ctx.closePath(); ctx.fillStyle = "#fffdf5"; ctx.fill(); ctx.stroke();
-  ctx.fillStyle = "#33200a"; ctx.font = "bold 62px system-ui, Tahoma, sans-serif";
-  ctx.textAlign = "center"; ctx.textBaseline = "middle";
-  ctx.fillText(text, 256, 80);
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({
-    map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false }));
-  sp.scale.set(1.55, 0.58, 1); sp.visible = false; scene.add(sp);
-  return sp;
-}
-const gossipBubble = textSprite("سمعت كلشي! 👀");
-gossipBubble.position.set(1.85, 4.5, -3.85);
-const GOSSIP_PERIOD = 19;
-const smooth = k => { k = THREE.MathUtils.clamp(k, 0, 1); return k * k * (3 - 2 * k); };
-function updateGossip(t) {
-  const c = t % GOSSIP_PERIOD;
-  // 0–11 hidden · 11–12.2 shutters creak + peek out · 12.2–15.2 hand-to-ear
-  // listening · 15.2–16.8 reacts «سمعت كلشي!» · 16.8–18 retreats, shutters shut
-  const peek = smooth((c - 11) / 1.2) * (1 - smooth((c - 16.8) / 1.2));
-  const listen = smooth((c - 12.2) / 0.7) * (1 - smooth((c - 15.2) / 0.4));
-  const react = smooth((c - 15.2) / 0.35) * (1 - smooth((c - 16.8) / 0.5));
-  gossip.visible = peek > 0.01;
-  gossip.position.z = -4.45 + peek * 0.42;                    // emerges to the sill
-  gossip.position.y = 3.18 + peek * 0.14 + Math.sin(t * 2.4) * 0.012 * peek;
-  gossip.position.x = 2.8 + Math.sin(t * 0.9) * 0.05 * listen; // leans to hear
-  gossipWin.shutters.forEach(({ hinge, sx }) =>
-    hinge.rotation.y = sx * peek * 2.1);                      // shutters swing open/shut
-  gossipHead.rotation.z = listen * 0.38 + Math.sin(t * 7) * 0.06 * react; // ear tilt, then shake
-  gossipHead.rotation.y = Math.sin(t * 1.6) * 0.22 * listen;
-  gossipArm.rotation.z = -listen * 2.25 - react * 0.9;        // hand cupped to ear
-  gossipArm.rotation.x = -listen * 0.35 - react * 0.85;       // then hand to mouth
-  gossipArmL.rotation.x = -peek * 0.75;                       // grips the sill
-  gossipMouth.scale.set(1.25 + react * 0.5, 0.55 + react * 1.15, 0.5); // gasp
-  gossipBubble.visible = react > 0.25;
-  if (gossipBubble.visible) {
-    const pop = 0.75 + react * 0.35 + Math.sin(t * 9) * 0.02;
-    gossipBubble.scale.set(1.55 * pop, 0.58 * pop, 1);
-    gossipBubble.position.y = 4.5 + Math.sin(t * 5) * 0.03;
-  }
-}
-
-// Main table + tea tray + glasses + steam
-cyl(0.95, 0.95, 0.07, 0x7a4a22, 0, 0.8, 0);
-cyl(0.07, 0.12, 0.8, 0x3a2412, 0, 0.4, 0);
-cyl(0.52, 0.52, 0.03, 0xc9a227, 0, 0.86, -0.05);
-const teapot = ball(0.17, 0xd7dde3, 0, 1.02, -0.18); teapot.scale.y = 0.85;
-cyl(0.02, 0.035, 0.22, 0xd7dde3, 0.2, 1.08, -0.18).rotation.z = -0.9;
-const steam = [];
-for (const [x, z] of [[-0.42, 0.28], [0.42, 0.28], [0, -0.42]]) {
-  cyl(0.055, 0.045, 0.14, 0xb5541c, x, 0.95, z);
-  for (let i = 0; i < 4; i++) {
-    const s = ball(0.028, 0xffffff, x, 1.06 + i * 0.09, z);
-    s.material = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35 });
-    steam.push({ s, x, z, p: Math.random() * 6 });
-  }
-}
-
-/* Characters: simple stylised figures with animated heads/arms */
-function person({ skin, shirt, hair, x, z, ry }) {
-  const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry; scene.add(g);
-  box(0.52, 0.06, 0.52, 0x8a5a33, 0, 0.48, 0.1, g);            // chair seat
-  box(0.52, 0.7, 0.06, 0x8a5a33, 0, 0.85, 0.36, g);            // chair back
-  const torso = cyl(0.21, 0.27, 0.62, shirt, 0, 0.92, 0.05, g);
-  const head = new THREE.Group(); head.position.set(0, 1.42, 0.02); g.add(head);
-  ball(0.21, skin, 0, 0, 0, head);
-  ball(0.215, hair, 0, 0.07, 0.045, head).scale.set(1, 0.72, 1); // hair cap
-  for (const s of [-1, 1]) ball(0.028, 0x1a120b, s * 0.075, 0.02, -0.19, head); // eyes
-  const nose = ball(0.035, skin, 0, -0.04, -0.21, head);
-  const armL = new THREE.Group(), armR = new THREE.Group();
-  armL.position.set(-0.27, 1.16, 0.02); armR.position.set(0.27, 1.16, 0.02); g.add(armL, armR);
-  for (const [arm, s] of [[armL, -1], [armR, 1]]) {
-    const a = cyl(0.065, 0.055, 0.52, shirt, 0, -0.24, 0, arm);
-    ball(0.065, skin, 0, -0.52, 0, arm);
-    arm.rotation.z = s * 0.35; arm.rotation.x = -0.55;
-  }
-  return { g, head, armL, armR, torso, nose };
-}
-const friend = person({ skin: 0xc98a5e, shirt: 0x2e6fb7, hair: 0x20140c, x: 0.62, z: 1.05, ry: Math.PI + 0.5 });
-const judge = person({ skin: 0xb97a4e, shirt: 0x3d2b5c, hair: 0xe8e2d4, x: 0, z: -1.25, ry: 0 });
-// Judge: turban, beard, gavel
-const turban = ball(0.24, 0xf3ead6, 0, 0.17, 0.02, judge.head); turban.scale.set(1, 0.62, 1);
-ball(0.07, 0xd9a441, 0, 0.24, -0.16, judge.head);
-const beard = ball(0.17, 0xe8e2d4, 0, -0.17, -0.1, judge.head); beard.scale.set(0.9, 1.15, 0.75);
-// Detailed Fhamateur: green robe, round gold glasses, tasbih, Moroccan arch
-judge.torso.material = mat(0x1f6b4a, 0.75);
-const robe = cyl(0.24, 0.42, 0.72, 0x1f6b4a, 0, 0.78, 0.05, judge.g); robe.scale.z = 0.82;
-box(0.5, 0.07, 0.03, 0xd9a441, 0, 1.08, -0.2, judge.g); // gold trim
-for (const sx of [-1, 1]) {
-  const lens = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.012, 10, 28),
-    new THREE.MeshStandardMaterial({ color: 0xd9a441, metalness: 0.8, roughness: 0.25 }));
-  lens.position.set(sx * 0.085, 0.03, -0.2); judge.head.add(lens);
-}
-box(0.06, 0.015, 0.015, 0xd9a441, 0, 0.05, -0.2, judge.head); // glasses bridge
-for (let i = 0; i < 18; i++) { // tasbih beads in left hand
-  const a = i / 18 * Math.PI * 2;
-  ball(0.022, i % 3 ? 0x7a3b12 : 0xd9a441, Math.cos(a) * 0.09, -0.58 + Math.sin(a) * 0.11, -0.04, judge.armL);
-}
-// Moroccan arch behind judge + zellige pillars
-for (const sx of [-1, 1]) {
-  box(0.34, 3.1, 0.28, 0x175e63, sx * 1.35, 1.55, -2.65);
-  box(0.42, 0.22, 0.34, 0xd9a441, sx * 1.35, 3.05, -2.65);
-  for (let i = 0; i < 6; i++) box(0.36, 0.08, 0.3, i % 2 ? 0xe8dcc0 : 0x2a9d8f, sx * 1.35, 0.45 + i * 0.48, -2.64);
-}
-const arch = new THREE.Mesh(new THREE.TorusGeometry(1.35, 0.17, 12, 40, Math.PI), mat(0x175e63, 0.7));
-arch.position.set(0, 3.05, -2.65); scene.add(arch);
-const archTrim = new THREE.Mesh(new THREE.TorusGeometry(1.35, 0.05, 8, 40, Math.PI),
-  new THREE.MeshStandardMaterial({ color: 0xd9a441, metalness: 0.6, roughness: 0.35 }));
-archTrim.position.set(0, 3.05, -2.48); scene.add(archTrim);
-ball(0.11, 0xd9a441, 0, 4.55, -2.65); // finial
-const gavel = new THREE.Group(); gavel.position.set(0, -0.52, 0); judge.armR.add(gavel);
-cyl(0.018, 0.018, 0.3, 0x7a4a22, 0, -0.12, 0, gavel);
-cyl(0.05, 0.05, 0.16, 0x9a6228, 0, -0.28, 0, gavel).rotation.z = Math.PI / 2;
-/* --- Style B improved: detailed 2D illustrated Fhamateur sprite ---
-   Red fez, purple sunglasses, tasbih in hand, blue plastic chair.
-   Drawn on canvas as a billboard plane; replaces the 3D judge figure. */
-judge.g.visible = false;
-function fhamateurTexture() {
-  const cv = document.createElement("canvas"); cv.width = 640; cv.height = 880;
-  const c = cv.getContext("2d"); c.lineJoin = c.lineCap = "round";
-  const ell = (x,y,rx,ry,col) => { c.fillStyle=col; c.beginPath(); c.ellipse(x,y,rx,ry,0,0,7); c.fill(); };
-  const rr = (x,y,w,h,r,col) => { c.fillStyle=col; c.beginPath(); c.roundRect(x,y,w,h,r); c.fill(); };
-  // blue plastic chair (behind him)
-  rr(150,300,340,360,36,"#1d5fb8"); rr(178,330,284,300,28,"#2e7fe0");
-  for (let i=0;i<4;i++) rr(205,365+i*62,230,26,13,"#174a8f");
-  rr(165,640,52,210,18,"#1d5fb8"); rr(423,640,52,210,18,"#1d5fb8");
-  rr(140,625,360,54,20,"#2e7fe0");
-  // legs / tracksuit trousers + shoes
-  rr(205,640,95,180,34,"#191922"); rr(340,640,95,180,34,"#191922");
-  rr(228,650,16,160,8,"#f5d76e"); rr(396,650,16,160,8,"#f5d76e");
-  ell(245,835,62,26,"#f3ead6"); ell(395,835,62,26,"#f3ead6");
-  // torso: black tracksuit jacket, gold zip + stripes
-  rr(185,390,270,285,58,"#20202b"); rr(205,410,230,245,44,"#2a2a38");
-  rr(314,405,12,260,6,"#d9a441");
-  rr(205,455,230,18,9,"#7b2d8b"); rr(205,485,230,10,5,"#f5d76e");
-  // arms: left holds tasbih, right rests with gavel
-  c.strokeStyle="#20202b"; c.lineWidth=62;
-  c.beginPath(); c.moveTo(205,450); c.quadraticCurveTo(120,560,175,665); c.stroke();
-  c.beginPath(); c.moveTo(435,450); c.quadraticCurveTo(525,555,470,660); c.stroke();
-  c.strokeStyle="#f5d76e"; c.lineWidth=10;
-  c.beginPath(); c.moveTo(185,470); c.quadraticCurveTo(125,565,172,650); c.stroke();
-  ell(178,682,36,32,"#c98a5e"); ell(468,678,36,32,"#c98a5e"); // hands
-  // tasbih loop in left hand
-  for (let i=0;i<22;i++){ const a=i/22*Math.PI*2;
-    ell(178+Math.cos(a)*46, 742+Math.sin(a)*62, 11,11, i%4?"#7a3b12":"#d9a441"); }
-  ell(178,812,13,18,"#c23b2e");
-  // gavel in right hand
-  c.save(); c.translate(468,678); c.rotate(-0.7); rr(-10,-95,20,105,9,"#7a4a22");
-  rr(-52,-135,104,48,14,"#9a6228"); rr(-52,-122,104,10,5,"#d9a441"); c.restore();
-  // neck + head + ears
-  rr(292,350,56,62,18,"#b97a4e");
-  ell(218,272,26,38,"#c98a5e"); ell(422,272,26,38,"#c98a5e");
-  ell(320,268,108,122,"#d9a06b");
-  // beard + moustache
-  c.fillStyle="#3a2a1c"; c.beginPath(); c.ellipse(320,352,92,72,0,0,Math.PI); c.fill();
-  ell(320,382,66,48,"#453322"); ell(320,330,58,20,"#2c1e12");
-  // grin with teeth
-  rr(278,338,84,30,15,"#fffdf5"); c.strokeStyle="#8e2f45"; c.lineWidth=5;
-  c.beginPath(); c.roundRect(278,338,84,30,15); c.stroke();
-  c.beginPath(); c.moveTo(320,340); c.lineTo(320,366); c.stroke();
-  // nose + cheeks
-  ell(320,306,17,24,"#c98a5e"); ell(248,322,24,15,"rgba(220,120,90,.45)"); ell(392,322,24,15,"rgba(220,120,90,.45)");
-  // purple sunglasses with reflections
-  rr(205,228,104,58,24,"#5b1e8f"); rr(331,228,104,58,24,"#5b1e8f");
-  rr(218,238,78,38,18,"#8e3fd1"); rr(344,238,78,38,18,"#8e3fd1");
-  c.strokeStyle="#2c0f4a"; c.lineWidth=12;
-  c.beginPath(); c.moveTo(309,248); c.lineTo(331,248); c.stroke();
-  c.beginPath(); c.moveTo(205,245); c.lineTo(218,262); c.moveTo(435,245); c.lineTo(422,262); c.stroke();
-  c.strokeStyle="rgba(255,255,255,.85)"; c.lineWidth=9;
-  c.beginPath(); c.moveTo(232,272); c.lineTo(262,240); c.moveTo(358,272); c.lineTo(388,240); c.stroke();
-  // raised brows above glasses
-  c.strokeStyle="#2c1e12"; c.lineWidth=11;
-  c.beginPath(); c.moveTo(222,212); c.quadraticCurveTo(258,196,296,210); c.stroke();
-  c.beginPath(); c.moveTo(344,210); c.quadraticCurveTo(382,196,418,212); c.stroke();
-  // red fez + tassel
-  c.fillStyle="#c1272d"; c.beginPath();
-  c.moveTo(238,205); c.lineTo(258,78); c.quadraticCurveTo(320,58,382,78); c.lineTo(402,205);
-  c.quadraticCurveTo(320,228,238,205); c.fill();
-  ell(320,80,62,17,"#e03434"); rr(238,188,164,20,9,"#8e1b20");
-  c.strokeStyle="#f5d76e"; c.lineWidth=7;
-  c.beginPath(); c.moveTo(382,82); c.quadraticCurveTo(438,120,428,190); c.stroke();
-  ell(428,205,15,24,"#f5d76e");
-  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4; return tex;
-}
-const fhamateur = new THREE.Mesh(
-  new THREE.PlaneGeometry(1.28, 1.76),
-  new THREE.MeshBasicMaterial({ map: fhamateurTexture(), transparent: true, alphaTest: 0.05 }));
-fhamateur.position.set(0, 1.02, -1.28); scene.add(fhamateur);
-
-
-/* Camera look targets + drag to look */
-const views = {
-  judge: new THREE.Vector3(0, 1.42, -1.25),
-  friend: new THREE.Vector3(0.62, 1.42, 1.05),
-  table: new THREE.Vector3(0, 0.9, -0.05),
-};
-let lookTarget = views.judge.clone(), yawOff = 0, pitchOff = 0, gavelHit = 0;
-function setView(name) {
-  lookTarget = views[name].clone(); yawOff = pitchOff = 0;
-  document.querySelectorAll(".lookbar button").forEach(b => b.classList.toggle("active", b.id === "look" + name[0].toUpperCase() + name.slice(1)));
-}
-document.getElementById("lookFriend").onclick = () => setView("friend");
-document.getElementById("lookJudge").onclick = () => setView("judge");
-document.getElementById("lookTable").onclick = () => setView("table");
-let dragging = false, px = 0, py = 0;
-canvas.addEventListener("pointerdown", e => { dragging = true; px = e.clientX; py = e.clientY; });
-addEventListener("pointerup", () => dragging = false);
-addEventListener("pointermove", e => {
-  if (!dragging) return;
-  yawOff = THREE.MathUtils.clamp(yawOff - (e.clientX - px) * 0.003, -1.1, 1.1);
-  pitchOff = THREE.MathUtils.clamp(pitchOff - (e.clientY - py) * 0.003, -0.55, 0.55);
-  px = e.clientX; py = e.clientY;
+// touch hotspots (design coords)
+const spots=[
+ ["woman",940,100,150,200],["laundry",1040,170,470,150],["cat",110,590,200,180],
+ ["coffee",600,650,110,90],["water",730,650,80,100],["lantern",370,130,130,170],
+ ["plant",790,520,150,170],["chair",1140,570,150,150],["door",510,140,270,560],
+ ["dish",1190,150,210,100],["shop",1420,460,180,220],["fham",360,110,340,760],
+ ["wall",0,430,300,220],["birds",1040,40,520,130],
+];
+canvas.addEventListener("pointerdown",e=>{
+ fit();const dx=(e.clientX-OX)/S,dy=(e.clientY-OY)/S;
+ const hit=spots.find(([,x,y,w,h])=>dx>=x&&dx<=x+w&&dy>=y&&dy<=y+h);if(!hit)return;
+ const id=hit[0],now=performance.now();
+ if(id==="woman"&&gossipState.peek>.15){fx.womanAngry=now+2600;say("آش كتشوف؟! سير بعد مني، بركاك! 😡",1015,70,2600);setMood("laugh")}
+ else if(id==="laundry"){fx.laundryKick=1;wind=1;say("الحوايج كيرقصو مع الريح 👕",1260,150)}
+ else if(id==="cat"){fx.cat=now+2200;fx.catTaps++;if(fx.catTaps>=3){say("صافي! القط هرب منك 🐱",260,520);fx.catTaps=0}}
+ else if(id==="coffee"){fx.coffee=now+1800;setMood("proud")}
+ else if(id==="water"){fx.water=now+1800;say("الماء كيتموج 💧",768,610)}
+ else if(id==="lantern"){fx.lantern=!fx.lantern;fx.lanternSwing=1;say(fx.lantern?"الفانوس شعل ✨":"الفانوس طفا 🌙",430,110)}
+ else if(id==="plant"){fx.plant=1;ell(855,540,8,8,"#43a35c");say("ورقة طاحت 🍃",855,500)}
+ else if(id==="chair"){fx.chair=now+900;say("كرسي بلاستيك كيصفر 🪑",1210,540)}
+ else if(id==="door"){fx.door=fx.door>.5?0:1;say(fx.door?"شكون ورا الباب؟ 👀":"تسد الباب 🚪",650,110)}
+ else if(id==="dish"){fx.dish=1;say("إشارة… بيب بيب 📡",1280,130)}
+ else if(id==="shop"){fx.shop=now+2200;fx.motor=0;say("الحانوت محلول، والموتور دايز 🏍️",1500,430)}
+ else if(id==="fham"){setMood(["laugh","proud","thinking","shocked"][Math.floor(Math.random()*4)]);say(["حيد صبعك، أنا كنحكم 😏","ضحكتيني… زيد نقطة 😂","كنفكر فالحكم ⚖️","آش هاد الجواب؟! 😱"][Math.floor(Math.random()*4)],560,170)}
+ else if(id==="birds"){say("الطيور دايزين فوق الدرب 🐦",1300,80)}
+ else{fx.dust.push({x:dx,y:dy,at:now});say("غبار الدرب…",dx,dy-50,1400)}
 });
-
-function resize() {
-  renderer.setSize(innerWidth, innerHeight);
-  camera.aspect = innerWidth / innerHeight;
-  camera.fov = innerWidth < 560 ? 74 : 62;
-  camera.updateProjectionMatrix();
-}
-addEventListener("resize", resize); resize();
-
-const clock = new THREE.Clock();
-function animate() {
-  requestAnimationFrame(animate);
-  const t = clock.getElapsedTime();
-  // Idle life: breathing, head sway, friend glances, judge gestures
-  friend.head.rotation.y = Math.sin(t * 0.6) * 0.35 - 0.4;
-  friend.head.position.y = 1.42 + Math.sin(t * 1.7) * 0.012;
-  friend.armL.rotation.x = -0.55 + Math.sin(t * 1.3) * 0.08;
-  judge.head.rotation.y = Math.sin(t * 0.45) * 0.22;
-  judge.head.rotation.z = Math.sin(t * 0.8) * 0.05;
-  judge.armL.rotation.x = -0.55 + Math.sin(t * 1.1) * 0.14;
-  gavelHit = Math.max(0, gavelHit - 0.03);
-  judge.armR.rotation.x = -0.7 - Math.sin(Math.min(1, gavelHit) * Math.PI) * 0.85 + Math.sin(t * 0.9) * 0.05;
-  cat.position.y = 0.5 + Math.sin(t * 2.2) * 0.008;   // breathing on her chair
-  catTail.rotation.x = Math.sin(t * 1.8) * 0.35;      // lazy tail flicks
-  swayers.forEach(({ g, p, a }) => { g.rotation.x = Math.sin(t * 1.4 + p) * a; g.rotation.z = Math.cos(t * 1.1 + p) * a * 0.6; });
-  fhamateur.position.y = 1.02 + Math.sin(t * 1.6) * 0.015 + Math.sin(Math.min(1, gavelHit) * Math.PI) * 0.05;
-  fhamateur.rotation.z = Math.sin(t * 0.8) * 0.018;
-  fhamateur.rotation.y = Math.sin(t * 0.45) * 0.06;
-  updateBirds(t);
-  updateGossip(t);
-  steam.forEach(({ s, x, z, p }) => {
-    const k = ((t * 0.35 + p) % 1);
-    s.position.set(x + Math.sin(t * 2 + p) * 0.03, 1.05 + k * 0.42, z);
-    s.material.opacity = 0.35 * (1 - k); s.scale.setScalar(0.7 + k * 1.6);
-  });
-  const dir = lookTarget.clone().sub(camera.position).normalize();
-  dir.applyAxisAngle(new THREE.Vector3(0, 1, 0), yawOff);
-  dir.y = THREE.MathUtils.clamp(dir.y + pitchOff, -0.8, 0.8);
-  camera.lookAt(camera.position.clone().add(dir));
-  renderer.render(scene, camera);
+const start=performance.now();
+function animate(){
+ requestAnimationFrame(animate);const t=(performance.now()-start)/1000,now=performance.now();
+ wind=Math.max(0,wind-.008);fx.laundryKick*=.94;fx.plant*=.94;fx.lanternSwing*=.94;fx.dish*=.96;
+ if(fx.cat&&now>fx.cat)fx.cat=0;if(fx.coffee&&now>fx.coffee)fx.coffee=0;if(fx.water&&now>fx.water)fx.water=0;
+ if(fx.chair&&now>fx.chair)fx.chair=0;if(fx.shop&&now>fx.shop)fx.shop=0;if(fx.womanAngry&&now>fx.womanAngry)fx.womanAngry=0;
+ if(fx.motor>=0){fx.motor+=.008;if(fx.motor>1)fx.motor=-1}
+ gavelHit=Math.max(0,gavelHit-.025);
+ ctx.clearRect(0,0,W,H);drawBackground(t);drawFhamateur(t);drawBubble();
 }
 animate();
+
 
 /* ---------------- Game logic (server-backed) ---------------- */
 const $ = id => document.getElementById(id);
@@ -551,7 +353,7 @@ function render() {
       : `بطل القهوة: ${state.players.find(p => p.seat === state.winner)?.name}`;
     $("certificate").textContent =
       `☕ محكمة القهوة — Betweenatna Café\n${champ}\nالنتيجة: ${a?.name} ${state.scores[0]} · ${b?.name} ${state.scores[1]}\nبتوقيع الفهاماطور ⚖️`;
-    if (lastPhase !== "final") { gavelHit = 1; speak("", "final"); }
+    if (lastPhase !== "final") { gavelHit = 1; setMood("proud",6000); speak("", "final"); }
     lastPhase = state.phase;
     return;
   }
@@ -604,7 +406,7 @@ function render() {
       ? `واحد واجد — كنتسنّاو ${friendName()} يكون واجد 👀`
       : state.round === state.totalRounds - 1 ? "شوف الشهادة 🏆" : "أنا واجد، الجولة الجاية ←";
     if (spokenVerdictRound !== state.round) {
-      spokenVerdictRound = state.round; gavelHit = 1; setView("judge");
+      spokenVerdictRound = state.round; gavelHit = 1; setMood(mine>his?"laugh":mine<his?"angry":"thinking",6000);
       speak("", "verdict"); setTimeout(() => speak(`${v.names[0]} خدا ${v.scores[0]}، و${v.names[1]} خدا ${v.scores[1]}.`), 1800);
     }
   }
@@ -657,7 +459,7 @@ $("submitBtn").onclick = async () => {
   catch (e) { toast(e.message); $("submitBtn").disabled = false; }
 };
 $("objectBtn").onclick = async () => {
-  try { speak("", "objection"); state = await api(`/api/rooms/${session.code}/object`, { method: "POST", body: {} }); gavelHit = 1; render(); }
+  try { speak("", "objection"); setMood("shocked",4000); state = await api(`/api/rooms/${session.code}/object`, { method: "POST", body: {} }); gavelHit = 1; render(); }
   catch (e) { toast(e.message); }
 };
 $("nextBtn").onclick = async () => {
