@@ -43,6 +43,8 @@ box(9, 6.4, 0.25, 0xe6d3ae, 0, 3.2, -4.35);                    // back building
 box(0.25, 6.4, 12, 0xdfc49c, -3.55, 3.2, -0.6);                // left building
 box(0.25, 6.4, 12, 0xe9d8b8, 3.55, 3.2, -0.6);                 // right building
 box(9, 0.55, 0.3, 0xc9a86f, 0, 0.28, -4.3);                    // worn base band
+for (let i = 0; i < 28; i++) for (let j = 0; j < 2; j++)        // zellige tiles
+  box(0.3, 0.3, 0.04, [0x175e63, 0x2a9d8f, 0xe8dcc0, 0x1d4e89][(i + j * 2) % 4], -4.2 + i * 0.31, 0.72 + j * 0.31, -4.2);
 for (const sx of [-1, 1]) box(0.3, 0.55, 12, 0xbf9c66, sx * 3.52, 0.28, -0.6);
 // Painted doors in the back wall + side doors
 for (const [x, c] of [[-3.1, 0x175e63], [3.05, 0x7a3b12]]) {
@@ -72,13 +74,12 @@ function windowUnit(x, y, z, ry = 0, shutterColor = 0x2a7a8f) {
   }
   return { g, shutters };
 }
-windowUnit(2.55, 3.55, -4.2, 0, 0x3f7a4a);
 windowUnit(-3.4, 3.3, -1.6, Math.PI / 2, 0x8e3b2f);
 windowUnit(3.4, 3.45, -0.7, -Math.PI / 2, 0x2a7a8f);
 windowUnit(-3.4, 2.5, 2.6, Math.PI / 2, 0xd9a441);
 windowUnit(3.4, 2.6, 2.4, -Math.PI / 2, 0x175e63);
-// THE gossip window (upper left of back wall) — shutters start closed
-const gossipWin = windowUnit(-2.55, 3.55, -4.2, 0, 0x2a7a8f);
+// THE gossip window: far-right back-wall window, well away from Fhamateur (centre)
+const gossipWin = windowUnit(2.8, 3.6, -4.2, 0, 0x2a7a8f);
 gossipWin.shutters.forEach(({ hinge }) => hinge.rotation.y = 0);
 // Small balcony rail + flower pots under side windows
 for (const [x, z] of [[-3.25, -1.6], [3.25, -0.7]]) {
@@ -124,14 +125,14 @@ function plasticChair(x, z, ry, c) {
   return g;
 }
 plasticChair(-2.55, -1.35, 0.7, 0x2e6fb7); plasticChair(-2.0, -0.75, -2.2, 0xd94f3d);
-plasticChair(2.5, -1.75, -0.6, 0x2e9e6b); plasticChair(2.95, -0.95, 2.6, 0xf5d76e);
+plasticChair(2.5, -1.75, -0.6, 0xd94f3d); plasticChair(2.95, -0.95, 2.6, 0x2e9e6b);
 plasticChair(-2.75, 1.35, 2.4, 0xf0f0f0); plasticChair(2.8, 1.5, -2.5, 0x2e6fb7);
 for (const [x, z] of [[-2.35, -1.05], [2.62, -1.35]]) {
   cyl(0.42, 0.42, 0.05, 0xf3ead6, x, 0.68, z);
   cyl(0.04, 0.06, 0.68, 0x777777, x, 0.34, z);
   cyl(0.05, 0.04, 0.12, 0xb5541c, x + 0.15, 0.77, z + 0.1); // forgotten tea glass
 }
-// Café cat asleep on the green plastic chair
+// Café cat asleep on the red plastic chair
 const cat = new THREE.Group(); cat.position.set(2.5, 0.5, -1.75); cat.rotation.y = -0.6; scene.add(cat);
 ball(0.16, 0xe8913a, 0, 0.05, 0, cat).scale.set(1.25, 0.75, 0.9);
 ball(0.11, 0xf0a04b, 0.2, 0.13, 0, cat);
@@ -178,7 +179,7 @@ function updateBirds(t) {
 
 /* --- Ambient life 2: gossip woman peeking from the shuttered window (~19s) --- */
 const gossip = new THREE.Group();
-gossip.position.set(-2.55, 3.18, -4.45); scene.add(gossip); // hidden behind wall
+gossip.position.set(2.8, 3.18, -4.45); gossip.scale.setScalar(1.35); scene.add(gossip); // hidden behind wall
 cyl(0.2, 0.3, 0.55, 0x7a3b6e, 0, 0.05, 0, gossip);           // djellaba torso
 const gossipHead = new THREE.Group(); gossipHead.position.set(0, 0.52, 0); gossip.add(gossipHead);
 ball(0.19, 0xd9a06b, 0, 0, 0, gossipHead);
@@ -216,7 +217,7 @@ function textSprite(text) {
   return sp;
 }
 const gossipBubble = textSprite("سمعت كلشي! 👀");
-gossipBubble.position.set(-1.55, 4.35, -3.9);
+gossipBubble.position.set(1.85, 4.5, -3.85);
 const GOSSIP_PERIOD = 19;
 const smooth = k => { k = THREE.MathUtils.clamp(k, 0, 1); return k * k * (3 - 2 * k); };
 function updateGossip(t) {
@@ -229,7 +230,7 @@ function updateGossip(t) {
   gossip.visible = peek > 0.01;
   gossip.position.z = -4.45 + peek * 0.42;                    // emerges to the sill
   gossip.position.y = 3.18 + peek * 0.14 + Math.sin(t * 2.4) * 0.012 * peek;
-  gossip.position.x = -2.55 + Math.sin(t * 0.9) * 0.05 * listen; // leans to hear
+  gossip.position.x = 2.8 + Math.sin(t * 0.9) * 0.05 * listen; // leans to hear
   gossipWin.shutters.forEach(({ hinge, sx }) =>
     hinge.rotation.y = sx * peek * 2.1);                      // shutters swing open/shut
   gossipHead.rotation.z = listen * 0.38 + Math.sin(t * 7) * 0.06 * react; // ear tilt, then shake
@@ -242,7 +243,7 @@ function updateGossip(t) {
   if (gossipBubble.visible) {
     const pop = 0.75 + react * 0.35 + Math.sin(t * 9) * 0.02;
     gossipBubble.scale.set(1.55 * pop, 0.58 * pop, 1);
-    gossipBubble.position.y = 4.35 + Math.sin(t * 5) * 0.03;
+    gossipBubble.position.y = 4.5 + Math.sin(t * 5) * 0.03;
   }
 }
 
@@ -317,6 +318,83 @@ ball(0.11, 0xd9a441, 0, 4.55, -2.65); // finial
 const gavel = new THREE.Group(); gavel.position.set(0, -0.52, 0); judge.armR.add(gavel);
 cyl(0.018, 0.018, 0.3, 0x7a4a22, 0, -0.12, 0, gavel);
 cyl(0.05, 0.05, 0.16, 0x9a6228, 0, -0.28, 0, gavel).rotation.z = Math.PI / 2;
+/* --- Style B improved: detailed 2D illustrated Fhamateur sprite ---
+   Red fez, purple sunglasses, tasbih in hand, blue plastic chair.
+   Drawn on canvas as a billboard plane; replaces the 3D judge figure. */
+judge.g.visible = false;
+function fhamateurTexture() {
+  const cv = document.createElement("canvas"); cv.width = 640; cv.height = 880;
+  const c = cv.getContext("2d"); c.lineJoin = c.lineCap = "round";
+  const ell = (x,y,rx,ry,col) => { c.fillStyle=col; c.beginPath(); c.ellipse(x,y,rx,ry,0,0,7); c.fill(); };
+  const rr = (x,y,w,h,r,col) => { c.fillStyle=col; c.beginPath(); c.roundRect(x,y,w,h,r); c.fill(); };
+  // blue plastic chair (behind him)
+  rr(150,300,340,360,36,"#1d5fb8"); rr(178,330,284,300,28,"#2e7fe0");
+  for (let i=0;i<4;i++) rr(205,365+i*62,230,26,13,"#174a8f");
+  rr(165,640,52,210,18,"#1d5fb8"); rr(423,640,52,210,18,"#1d5fb8");
+  rr(140,625,360,54,20,"#2e7fe0");
+  // legs / tracksuit trousers + shoes
+  rr(205,640,95,180,34,"#191922"); rr(340,640,95,180,34,"#191922");
+  rr(228,650,16,160,8,"#f5d76e"); rr(396,650,16,160,8,"#f5d76e");
+  ell(245,835,62,26,"#f3ead6"); ell(395,835,62,26,"#f3ead6");
+  // torso: black tracksuit jacket, gold zip + stripes
+  rr(185,390,270,285,58,"#20202b"); rr(205,410,230,245,44,"#2a2a38");
+  rr(314,405,12,260,6,"#d9a441");
+  rr(205,455,230,18,9,"#7b2d8b"); rr(205,485,230,10,5,"#f5d76e");
+  // arms: left holds tasbih, right rests with gavel
+  c.strokeStyle="#20202b"; c.lineWidth=62;
+  c.beginPath(); c.moveTo(205,450); c.quadraticCurveTo(120,560,175,665); c.stroke();
+  c.beginPath(); c.moveTo(435,450); c.quadraticCurveTo(525,555,470,660); c.stroke();
+  c.strokeStyle="#f5d76e"; c.lineWidth=10;
+  c.beginPath(); c.moveTo(185,470); c.quadraticCurveTo(125,565,172,650); c.stroke();
+  ell(178,682,36,32,"#c98a5e"); ell(468,678,36,32,"#c98a5e"); // hands
+  // tasbih loop in left hand
+  for (let i=0;i<22;i++){ const a=i/22*Math.PI*2;
+    ell(178+Math.cos(a)*46, 742+Math.sin(a)*62, 11,11, i%4?"#7a3b12":"#d9a441"); }
+  ell(178,812,13,18,"#c23b2e");
+  // gavel in right hand
+  c.save(); c.translate(468,678); c.rotate(-0.7); rr(-10,-95,20,105,9,"#7a4a22");
+  rr(-52,-135,104,48,14,"#9a6228"); rr(-52,-122,104,10,5,"#d9a441"); c.restore();
+  // neck + head + ears
+  rr(292,350,56,62,18,"#b97a4e");
+  ell(218,272,26,38,"#c98a5e"); ell(422,272,26,38,"#c98a5e");
+  ell(320,268,108,122,"#d9a06b");
+  // beard + moustache
+  c.fillStyle="#3a2a1c"; c.beginPath(); c.ellipse(320,352,92,72,0,0,Math.PI); c.fill();
+  ell(320,382,66,48,"#453322"); ell(320,330,58,20,"#2c1e12");
+  // grin with teeth
+  rr(278,338,84,30,15,"#fffdf5"); c.strokeStyle="#8e2f45"; c.lineWidth=5;
+  c.beginPath(); c.roundRect(278,338,84,30,15); c.stroke();
+  c.beginPath(); c.moveTo(320,340); c.lineTo(320,366); c.stroke();
+  // nose + cheeks
+  ell(320,306,17,24,"#c98a5e"); ell(248,322,24,15,"rgba(220,120,90,.45)"); ell(392,322,24,15,"rgba(220,120,90,.45)");
+  // purple sunglasses with reflections
+  rr(205,228,104,58,24,"#5b1e8f"); rr(331,228,104,58,24,"#5b1e8f");
+  rr(218,238,78,38,18,"#8e3fd1"); rr(344,238,78,38,18,"#8e3fd1");
+  c.strokeStyle="#2c0f4a"; c.lineWidth=12;
+  c.beginPath(); c.moveTo(309,248); c.lineTo(331,248); c.stroke();
+  c.beginPath(); c.moveTo(205,245); c.lineTo(218,262); c.moveTo(435,245); c.lineTo(422,262); c.stroke();
+  c.strokeStyle="rgba(255,255,255,.85)"; c.lineWidth=9;
+  c.beginPath(); c.moveTo(232,272); c.lineTo(262,240); c.moveTo(358,272); c.lineTo(388,240); c.stroke();
+  // raised brows above glasses
+  c.strokeStyle="#2c1e12"; c.lineWidth=11;
+  c.beginPath(); c.moveTo(222,212); c.quadraticCurveTo(258,196,296,210); c.stroke();
+  c.beginPath(); c.moveTo(344,210); c.quadraticCurveTo(382,196,418,212); c.stroke();
+  // red fez + tassel
+  c.fillStyle="#c1272d"; c.beginPath();
+  c.moveTo(238,205); c.lineTo(258,78); c.quadraticCurveTo(320,58,382,78); c.lineTo(402,205);
+  c.quadraticCurveTo(320,228,238,205); c.fill();
+  ell(320,80,62,17,"#e03434"); rr(238,188,164,20,9,"#8e1b20");
+  c.strokeStyle="#f5d76e"; c.lineWidth=7;
+  c.beginPath(); c.moveTo(382,82); c.quadraticCurveTo(438,120,428,190); c.stroke();
+  ell(428,205,15,24,"#f5d76e");
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4; return tex;
+}
+const fhamateur = new THREE.Mesh(
+  new THREE.PlaneGeometry(1.28, 1.76),
+  new THREE.MeshBasicMaterial({ map: fhamateurTexture(), transparent: true, alphaTest: 0.05 }));
+fhamateur.position.set(0, 1.02, -1.28); scene.add(fhamateur);
+
 
 /* Camera look targets + drag to look */
 const views = {
@@ -366,6 +444,9 @@ function animate() {
   cat.position.y = 0.5 + Math.sin(t * 2.2) * 0.008;   // breathing on her chair
   catTail.rotation.x = Math.sin(t * 1.8) * 0.35;      // lazy tail flicks
   swayers.forEach(({ g, p, a }) => { g.rotation.x = Math.sin(t * 1.4 + p) * a; g.rotation.z = Math.cos(t * 1.1 + p) * a * 0.6; });
+  fhamateur.position.y = 1.02 + Math.sin(t * 1.6) * 0.015 + Math.sin(Math.min(1, gavelHit) * Math.PI) * 0.05;
+  fhamateur.rotation.z = Math.sin(t * 0.8) * 0.018;
+  fhamateur.rotation.y = Math.sin(t * 0.45) * 0.06;
   updateBirds(t);
   updateGossip(t);
   steam.forEach(({ s, x, z, p }) => {

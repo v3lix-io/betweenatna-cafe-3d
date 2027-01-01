@@ -1,9 +1,13 @@
 # Betweenatna Café 3D ☕
 
-A funny Moroccan café game set in a narrow daytime alley (scene 3: plastic
-chairs, laundry overhead, café cat, swallows crossing, and a gossip woman
-who peeks from a shuttered window): you and your friend sit side by side at a café
-table, **Fhamateur** the AI judge sits opposite, asks Darija questions and
+A funny Moroccan café game set in a narrow daytime alley (scene 3, style B
+improved: zellige tiles, colorful plastic chairs, laundry overhead, café cat
+asleep on a red plastic chair, swallows crossing, and a gossip woman who
+peeks from a far shuttered window away from the judge, hand to ear,
+«سمعت كلشي! 👀», then disappears): you and your friend sit side by side at a café
+table, **Fhamateur** — a detailed 2D illustrated character (red fez, purple
+sunglasses, tasbih in hand, seated on a blue plastic chair) and AI judge —
+sits opposite, asks Darija questions and
 confessions, roasts your answers and scores them. 5 rounds, one objection
 «قلّب 6-9» per player, table chat, voice call, and a café-champion
 certificate at the end (ties handled).
